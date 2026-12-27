@@ -18,25 +18,33 @@ class Example:
     code: str
     line: int
     expected: str | None
+    continuation: bool
 
 
 def examples(page: Path) -> list[Example]:
     content = page.read_text()
     return [
-        Example(m[1].strip(), content.count("\n", 0, m.start()) + 1, m[2])
+        Example(
+            m[1].strip(),
+            content.count("\n", 0, m.start()) + 1,
+            m[2],
+            content[: m.start()].rstrip().split("\n")[-1].startswith("**Continue with "),
+        )
         for m in BLOCK.finditer(content)
     ]
 
 
-def run(page: Path) -> list[dict[str, object]]:
+def run(page: Path, *, standalone: bool = False) -> list[dict[str, object]]:
     shared: dict[str, object] = {}
     results = []
     for block in examples(page):
+        if standalone and block.continuation:
+            continue
         code = block.code
         directive = code.splitlines()[0]
         if directive.startswith("# example: skip "):
             continue
-        namespace = {} if directive == "# example: isolated" else shared
+        namespace = {} if standalone or directive == "# example: isolated" else shared
         namespace["__name__"] = "__main__"
         expected_error = (
             directive.removeprefix("# example: raises ")

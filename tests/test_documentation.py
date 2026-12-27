@@ -1,20 +1,28 @@
+import ast
 import subprocess
 import sys
+import tomllib
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 from markdown_it import MarkdownIt
 
-from scripts.check_links import DOCS, REPO, check, destinations
+from scripts.check_links import DOCS, REPO, check, check_site, destinations
 from scripts.examples import PAGES, ROOT, examples, run
+from scripts.reference import render
+from stringent import Format, ParseMismatch
 
 DOC_PAGES = [page for page in PAGES if page != ROOT / "README.md"]
 
 
 @pytest.mark.parametrize("page", DOC_PAGES, ids=[str(p.relative_to(ROOT)) for p in DOC_PAGES])
 def test_documented_examples(page: Path) -> None:
-    if examples(page):
-        assert run(page)
+    blocks = examples(page)
+    if blocks:
+        assert len(run(page)) == len(blocks)
+        assert not blocks[0].continuation
+        assert len(run(page, standalone=True)) == sum(not b.continuation for b in blocks)
 
 
 def test_readme_examples_and_typing() -> None:
@@ -125,3 +133,93 @@ def test_readme_parser_table() -> None:
     ]
     for expression, check_result in zip(expressions, checks, strict=True):
         exec(f"assert ({expression}){check_result}", namespace)
+
+
+def test_docs_typing(tmp_path: Path) -> None:
+    for page in DOC_PAGES:
+        if blocks := examples(page):
+            module = "_".join(page.relative_to(ROOT).with_suffix("").parts).replace("-", "_")
+            (tmp_path / f"{module}.py").write_text("\n\n".join(b.code for b in blocks))
+    subprocess.run([sys.executable, "-m", "mypy", "--strict", str(tmp_path)], check=True)
+
+
+def test_unmarked_continuation_fails_in_isolation(tmp_path: Path) -> None:
+    page = tmp_path / "example.md"
+    page.write_text("```python\nx = 42\n```\n\n```python\nassert x == 42\n```")
+    assert len(run(page)) == 2
+    with pytest.raises(AssertionError, match="not defined"):
+        run(page, standalone=True)
+
+
+def test_public_signatures_use_constructor_inputs() -> None:
+    reference = render()
+    assert "Chain(patterns: Sequence[Parser])" in reference
+    assert "partial: Mapping[str, Any]" in reference
+    assert "ParseResult[Self]" in reference
+    for internal in ("~T", "stringent.patterns.", "stringent.recovery.", "PlainSerializer"):
+        assert internal not in reference
+
+
+def test_docs_navigation_and_onboarding() -> None:
+    config = tomllib.loads((ROOT / "zensical.toml").read_text())["project"]
+    assert config["site_url"] == DOCS
+    sections = {name: pages for item in config["nav"] for name, pages in item.items()}
+    assert list(sections) == ["Getting Started", "Guides", "Reference", "Resources"]
+    paths = [
+        next(iter(item.values())) if isinstance(item, dict) else item
+        for pages in sections.values()
+        for item in pages
+    ]
+    assert paths[:2] == ["index.md", "getting-started.md"]
+    assert sorted(paths) == sorted(p.relative_to(ROOT / "docs").as_posix() for p in DOC_PAGES)
+    for path in paths[:2]:
+        page = ROOT / "docs" / path
+        assert "git+https://github.com/eddiethedean/stringent.git@" in page.read_text()
+        first = examples(page)[0]
+        assert "ParsableModel" in first.code and first.expected
+        assert "TypeAdapter" not in first.code
+    assert "pip install fastapi stringent" not in (ROOT / "docs/fastapi-integration.md").read_text()
+
+
+def test_rendered_links_and_canonicals(tmp_path: Path) -> None:
+    base = DOCS.replace("latest", "v0.4.0")
+    (tmp_path / "docs").mkdir()
+    for slug in ("index", "guide"):
+        (tmp_path / f"docs/{slug}.md").touch()
+    guide = tmp_path / "site/guide/index.html"
+    guide.parent.mkdir(parents=True)
+    home = tmp_path / "site/index.html"
+    home.write_text(f'<link rel="canonical" href="{base}"><a href="guide/#model">Start</a>')
+    guide.write_text('<link rel="canonical" href="https://py-stringent.readthedocs.io/guide/">')
+    with pytest.raises(ValueError, match="canonical"):
+        check_site(tmp_path, base)
+    canonical = f'<link rel="canonical" href="{base}guide/">'
+    guide.write_text(canonical)
+    with pytest.raises(ValueError, match="guide/#model"):
+        check_site(tmp_path, base)
+    guide.write_text(canonical + '<h2 id="model">Model</h2>')
+    check_site(tmp_path, base)
+
+
+def test_format_syntax_reference() -> None:
+    markdown = (ROOT / "docs/format-syntax.md").read_text()
+    table = markdown.split("## Typed captures")[1].split("```python")[0]
+    cells = iter(
+        [child.content for child in token.children or () if child.type == "code_inline"]
+        for token in MarkdownIt().enable("table").parse(table)
+        if token.type == "inline" and token.level > 1
+    )
+    tested = set()
+    for specs, inputs, values in zip(cells, cells, cells, strict=True):
+        for spec, text, value in zip(specs, inputs, values, strict=True):
+            actual = Format("{field:" + spec + "}").parse(text)["field"]
+            expected = (
+                datetime.fromisoformat(text) if value == "datetime" else ast.literal_eval(value)
+            )
+            assert actual == expected and type(actual) is type(expected)
+            tested.add(spec)
+    assert {"d", "n", "b", "o", "x", "f", "g", "e", "%", "w", "ti"} <= tested
+
+    with pytest.raises(ParseMismatch):
+        Format("{name} | {age?:d}").parse("Ada")
+    assert Format("{name} | {age?}").parse("Ada") == {"name": "Ada"}

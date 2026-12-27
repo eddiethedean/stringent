@@ -1,9 +1,9 @@
 # FastAPI integration
 
-Install FastAPI alongside Stringent. No custom request decoder is required.
+Follow the [0.4.0 installation instructions](getting-started.md#installation) first, then install FastAPI. No custom request decoder is required.
 
 ```bash
-pip install fastapi stringent
+python -m pip install fastapi
 ```
 
 ## Accept mixed input
@@ -40,6 +40,8 @@ assert response.model_dump()["members"][0] == {"name": "Alice", "age": 30}
 
 ## Inspect the contract
 
+**Continue with `app` from Accept mixed input.**
+
 ```python
 schemas = app.openapi()["components"]["schemas"]
 inputs = schemas["Team-Input"]["properties"]["members"]["items"]
@@ -51,6 +53,8 @@ assert "anyOf" not in outputs
 The request accepts strings and objects. Responses serialize validated members as objects. Component names depend on FastAPI's input and output schema settings. The example uses the project's locked FastAPI version.
 
 ## Report nested failures
+
+**Continue with `Team` from Accept mixed input.**
 
 ```python
 from pydantic import ValidationError

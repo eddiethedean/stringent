@@ -6,9 +6,9 @@ Generated from the public exports of `stringent`.
 
 Try parsers in order until one extracts a dictionary.
 
-`Chain(patterns: tuple[stringent.patterns.Parser, ...]) -> None`
+`Chain(patterns: Sequence[Parser]) -> None`
 
-### `parse(self, value: str) -> dict[str, typing.Any]`
+### `parse(self, value: str) -> dict[str, Any]`
 
 Advance only on ParseMismatch. Validation happens after the chain.
 
@@ -18,7 +18,7 @@ Match named format fields, including optional placeholders such as {city?}.
 
 `Format(pattern: str) -> None`
 
-### `parse(self, value: str) -> dict[str, typing.Any]`
+### `parse(self, value: str) -> dict[str, Any]`
 
 Extract fields, trimming strings and omitting blank optional values.
 
@@ -28,7 +28,7 @@ Decode JSON objects. Arrays and scalar values are mismatches.
 
 `Json() -> None`
 
-### `parse(self, value: str) -> dict[str, typing.Any]`
+### `parse(self, value: str) -> dict[str, Any]`
 
 Decode a single object and preserve its JSON value types.
 
@@ -36,15 +36,15 @@ Decode a single object and preserve its JSON value types.
 
 Set parser on a subclass to accept strings wherever Pydantic validates this model.
 
-### `parse(value: str, *, parser: stringent.patterns.Parser | None = None, strict: bool | None = None, context: Any = None) -> Self`
+### `parse(value: str, *, parser: Parser | None = None, strict: bool | None = None, context: Any = None) -> Self`
 
 Extract and validate a string. A per-call parser overrides the model parser.
 
-### `try_parse(value: str, *, parser: stringent.patterns.Parser | None = None, strict: bool | None = None, context: Any = None) -> stringent.recovery.ParseResult[typing.Self]`
+### `try_parse(value: str, *, parser: Parser | None = None, strict: bool | None = None, context: Any = None) -> ParseResult[Self]`
 
 Parse a string and return a typed result, retaining unaffected input on failure.
 
-### `try_validate(data: Any, *, strict: bool | None = None, context: Any = None) -> stringent.recovery.ParseResult[typing.Self]`
+### `try_validate(data: Any, *, strict: bool | None = None, context: Any = None) -> ParseResult[Self]`
 
 Validate strings or structured input, collecting errors instead of raising them.
 
@@ -74,13 +74,13 @@ The input did not match. A chain can try its next parser.
 
 A validated value on success or diagnostics and unaffected raw fields on failure.
 
-`ParseResult(value: Optional[~T], partial: collections.abc.Mapping[str, typing.Any], errors: tuple[stringent.recovery.ParseError, ...]) -> None`
+`ParseResult(value: Optional[T], partial: Mapping[str, Any], errors: tuple[ParseError, ...]) -> None`
 
 ### `ok: bool`
 
 Whether validation succeeded.
 
-### `unwrap(self) -> ~T`
+### `unwrap(self) -> T`
 
 Return the validated value or raise StringentError with the first diagnostic.
 
@@ -88,7 +88,7 @@ Return the validated value or raise StringentError with the first diagnostic.
 
 Extract named values from a string. Raise ParseMismatch to allow fallback.
 
-### `parse(self, value: str) -> dict[str, typing.Any]`
+### `parse(self, value: str) -> dict[str, Any]`
 
 
 
@@ -96,7 +96,7 @@ Extract named values from a string. Raise ParseMismatch to allow fallback.
 
 Base for parsers supporting composition and native Pydantic metadata.
 
-### `parse(self, value: str) -> dict[str, typing.Any]`
+### `parse(self, value: str) -> dict[str, Any]`
 
 Return extracted fields or raise ParseMismatch.
 
@@ -110,7 +110,7 @@ Match the entire trimmed input with a regex containing named groups.
 
 `Regex(pattern: str) -> None`
 
-### `parse(self, value: str) -> dict[str, typing.Any]`
+### `parse(self, value: str) -> dict[str, Any]`
 
 Return trimmed named captures, omitting unmatched optional groups.
 

@@ -1,4 +1,4 @@
-# User guides
+# Resources
 
 - [Migration to 0.4.0](migration-guide.md)
 - [Quick reference](quick-reference.md)

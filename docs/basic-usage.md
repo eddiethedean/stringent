@@ -1,13 +1,13 @@
-# Basic usage
+# Fields and collections
 
-## Field parsing and aliases
+## Parse one field
 
-Attach the parser where the string appears. Pydantic resolves names and paths before validating the field.
+Use `Annotated` to tell Pydantic where a string can appear. Here only the owner needs a parser.
 
 ```python
 from typing import Annotated
-from pydantic import AliasChoices, AliasPath, BaseModel, Field
-from stringent import Format, Json
+from pydantic import BaseModel
+from stringent import Format
 
 
 class Person(BaseModel):
@@ -15,7 +15,49 @@ class Person(BaseModel):
     age: int
 
 
-ParsedPerson = Annotated[Person, Json() | Format("{name} | {age}")]
+ParsedPerson = Annotated[Person, Format("{name} | {age}")]
+
+
+class Ticket(BaseModel):
+    owner: ParsedPerson
+
+
+ticket = Ticket.model_validate({"owner": "Alice | 30"})
+assert ticket.owner.age == 30
+assert ticket.model_dump() == {"owner": {"name": "Alice", "age": 30}}
+```
+
+A field without a default remains required. Declare `owner: ParsedPerson | None = None` to accept null and omitted values.
+
+## Validate a collection
+
+Use `TypeAdapter` for a list without an enclosing model. Put the parser on the element type so strings and dictionaries can appear in the same list.
+
+```python
+from typing import Annotated
+from pydantic import BaseModel, TypeAdapter
+from stringent import Format
+
+
+class Reading(BaseModel):
+    station: str
+    value: float
+
+
+ParsedReading = Annotated[Reading, Format("{station}={value}")]
+adapter = TypeAdapter(list[ParsedReading])
+rows = adapter.validate_python(["oak=3.5", {"station": "pine", "value": 8}])
+assert [row.value for row in rows] == [3.5, 8.0]
+```
+
+## Field parsing and aliases
+
+Pydantic resolves aliases before parsing a field. Use `AliasChoices` when a source can supply the same person at different paths.
+
+**Continue with `ParsedPerson` from the first example.**
+
+```python
+from pydantic import AliasChoices, AliasPath, Field
 
 
 class Record(BaseModel):
@@ -25,42 +67,22 @@ class Record(BaseModel):
     guests: list[ParsedPerson] = Field(default_factory=list)
 
 
-record = Record.model_validate(
-    {
-        "details": {"owner": "Alice | 30"},
-        "guests": ['{"name": "Bob", "age": 28}'],
-    }
-)
+record = Record.model_validate({"details": {"owner": "Alice | 30"}, "guests": ["Bob | 28"]})
 assert record.owner.age == 30
 assert record.guests[0].name == "Bob"
-assert record.model_dump()["owner"] == {"name": "Alice", "age": 30}
 ```
-
-A field with no default remains required. Declare `owner: ParsedPerson | None = None` to accept both null and omitted values.
 
 ## Multiple patterns and chaining
 
-```python
-parser = Json() | Format("{name} | {age}") | Format("{name}, {age}")
-assert parser.parse("Ada, 31") == {"name": "Ada", "age": "31"}
-```
-
-The first successful extraction wins. Only `ParseMismatch` advances the chain. Put specific formats before broader ones. A single `{text}` can capture an entire line.
+Use [parser chains](chaining.md) to accept several formats on one field.
 
 ## Optional fields
 
-```python
-address = Format("{street}, {unit?}, {city}")
-assert address.parse("Main St, London") == {"street": "Main St", "city": "London"}
-assert address.parse("Main St, 4, London")["unit"] == "4"
-assert address.parse("Main St, , London") == {"street": "Main St", "city": "London"}
-```
-
-`{unit?}` omits a missing or blank capture. The corresponding Pydantic field needs a default to allow omission. Use `unit: str | None = None` when appropriate.
-
-The full layout is tried first. Shorter layouts keep as many fields as possible, preferring earlier optional positions on ties. Each retained field after the first keeps the separator immediately before it. Ambiguous searches stop after 256 fallback layouts or 32,768 search steps.
+An [optional placeholder](format-syntax.md#optional-fields) can omit a key. Give the corresponding Pydantic field a default.
 
 ## Strict validation
+
+**Continue with `Person` from the first example.**
 
 ```python
 from pydantic import TypeAdapter

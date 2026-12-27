@@ -30,12 +30,15 @@ The structural `Parser` protocol also accepts existing objects with a compatible
 
 ## Inheritance
 
+**Continue with `Tagged` from Custom parsers.**
+
 ```python
-from stringent import Json, ParsableModel
+from typing import ClassVar
+from stringent import Json, ParsableModel, Parser
 
 
 class Member(ParsableModel):
-    parser = Tagged()
+    parser: ClassVar[Parser | None] = Tagged()
     name: str
 
 
@@ -51,9 +54,11 @@ assert Admin.parse("@ada").role == "admin"
 assert External.parse('{"name":"ada"}').name == "ada"
 ```
 
-A subclass can replace the inherited parser or set it to `None`. A field-level parser processes string input before the target model. To accept multiple formats on that field, include each one explicitly in its chain.
+The explicit `ClassVar[Parser | None]` annotation lets type checkers accept different parser types in subclasses. A subclass can replace the inherited parser or set it to `None`. A field-level parser processes string input before the target model. To accept multiple formats on that field, include each one explicitly in its chain.
 
 ## Union types
+
+**Continue with `Admin` and `External` from Inheritance and `BaseModel` from Custom parsers.**
 
 ```python
 class Event(BaseModel):

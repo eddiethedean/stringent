@@ -6,10 +6,10 @@ Import the public interface from `stringent`. See [generated signatures](signatu
 
 | Constructor | Behavior |
 | --- | --- |
-| `Format(pattern)` | Compile a formatparse pattern with optional field support. |
+| `Format(pattern)` | Extract typed or optional fields using [format syntax](format-syntax.md). |
 | `Json()` | Extract a JSON object, preserving native value types. |
 | `Regex(pattern)` | Match the entire trimmed input and extract named captures. |
-| `Chain(patterns)` | Try a nonempty sequence in order, advancing on `ParseMismatch`. |
+| `Chain(patterns)` | [Try a nonempty sequence](chaining.md) in order, advancing on `ParseMismatch`. |
 
 Built-in parser definitions are frozen. `a | b` creates a new, flattened `Chain` with an immutable tuple of parsers. A parser's `parse(value)` returns a dictionary. Passing a non-string directly raises `TypeError`.
 

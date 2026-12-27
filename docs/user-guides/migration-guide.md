@@ -45,6 +45,8 @@ Missing fields are required unless given a real default. Replace `pattern=` over
 
 ## Update error handling
 
+**Continue with `Record` from the previous example.**
+
 ```python
 result = Record.try_parse("7::Ada | unknown")
 assert not result.ok

@@ -21,6 +21,8 @@ Use Pydantic's `model_validate_json` when the transport always provides a JSON d
 
 ## Nested JSON strings
 
+**Continue with `User` and `user` from the first example.**
+
 ```python
 from pydantic import BaseModel
 
@@ -34,6 +36,8 @@ assert Envelope.model_validate({"user": user.model_dump()}).user == user
 ```
 
 ## Invalid fields
+
+**Continue with `User` from the first example.**
 
 ```python
 result = User.try_parse('{"name":"Alice","age":[]}')

@@ -7,6 +7,7 @@ build:
     - python -m pip install uv==0.11.3
     - uv sync --locked --no-default-groups --group docs
     - uv run --no-sync python -m scripts.reference --check
+    - sed -i "s|/en/latest/|/${READTHEDOCS_LANGUAGE:-en}/${READTHEDOCS_VERSION}/|" zensical.toml
     - uv run --no-sync zensical build --clean --strict
     - uv run --no-sync python -m scripts.check_links
     - mkdir -p "$READTHEDOCS_OUTPUT"

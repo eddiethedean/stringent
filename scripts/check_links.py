@@ -1,8 +1,10 @@
-"""Check README links and badge images offline, including published docs targets."""
+"""Check README links, built documentation links and canonical URLs offline."""
 
+import os
 from collections.abc import Iterator
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 
 from markdown_it import MarkdownIt
 
@@ -47,5 +49,48 @@ def check(markdown: str, root: Path = ROOT, *, built: bool = False) -> None:
                     raise ValueError(f"Invalid generated README target: {url}")
 
 
+class Page(HTMLParser):
+    def __init__(self, html: str) -> None:
+        super().__init__()
+        self.ids: set[str] = set()
+        self.links: set[str] = set()
+        self.canonicals: list[str] = []
+        self.feed(html)
+        self.close()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if anchor := attributes.get("id"):
+            self.ids.add(anchor)
+        if href := attributes.get("href"):
+            if tag == "a":
+                self.links.add(href)
+            if tag == "link" and attributes.get("rel") == "canonical":
+                self.canonicals.append(href)
+
+
+def check_site(root: Path = ROOT, base: str = DOCS) -> None:
+    pages: dict[str, Page] = {}
+    for source in (root / "docs").rglob("*.md"):
+        path = source.relative_to(root / "docs")
+        folder = path.parent if path.name == "index.md" else path.with_suffix("")
+        url = urljoin(base, folder.as_posix() + "/")
+        page = Page((root / "site" / folder / "index.html").read_text())
+        if page.canonicals != [url]:
+            raise ValueError(f"Expected canonical {url}, found {page.canonicals}")
+        pages[url] = page
+
+    for url, page in pages.items():
+        for href in page.links:
+            target, fragment = urldefrag(urljoin(url, href))
+            if urlsplit(target).netloc != urlsplit(base).netloc:
+                continue
+            if target not in pages or (fragment and unquote(fragment) not in pages[target].ids):
+                raise ValueError(f"Broken link on {url}: {href}")
+
+
 if __name__ == "__main__":
     check((ROOT / "README.md").read_text(), built=True)
+    language = os.getenv("READTHEDOCS_LANGUAGE", "en")
+    version = os.getenv("READTHEDOCS_VERSION", "latest")
+    check_site(base=f"https://py-stringent.readthedocs.io/{language}/{version}/")

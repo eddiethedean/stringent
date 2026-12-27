@@ -17,10 +17,14 @@ class Record(ParsableModel):
 assert Record.parse("Alice | 30").age == 30
 ```
 
+**Continue with `Record` from Raising methods to see a mismatch.**
+
 ```python
 # example: raises ParseMismatch
 Record.parse("unknown")
 ```
+
+**Continue with `Record` to see a field validation failure.**
 
 ```python
 # example: raises ValidationError
@@ -32,6 +36,8 @@ Inside Pydantic validation a mismatch becomes a `ValidationError` entry with typ
 ## Typed recovery
 
 `try_parse` and `try_validate` return `ParseResult[Record]` on both success and failure. Check `ok` explicitly.
+
+**Continue with `Record` from Raising methods.**
 
 ```python
 result = Record.try_parse("Alice | invalid")
@@ -49,6 +55,8 @@ else:
 age int_parsing
 ```
 
+**Continue with `result` from the preceding example.**
+
 ```python
 assert Record.try_validate('{"name":"Alice","age":"invalid"}') == result
 assert Record.try_validate({"name": "Alice", "age": "invalid"}) == result
@@ -65,6 +73,9 @@ A successful result requires a non-null value, empty partial data and no errors.
 A matched format can still fail conversion, for example when a calendar date is invalid. This stops fallback and produces a `parse_conversion` diagnostic in recovery mode.
 
 ```python
+from stringent import Format, ParsableModel
+
+
 class Event(ParsableModel):
     parser = Format("{date:ti}")
     date: object
@@ -76,6 +87,8 @@ assert Event.try_parse("2024-02-31").errors[0].type == "parse_conversion"
 ## Strict mode and limits
 
 `strict` controls Pydantic type coercion in both APIs. It never switches between a model and a recovery result.
+
+**Continue with `Record` from Raising methods.**
 
 ```python
 assert not Record.try_parse("Alice | 30", strict=True).ok

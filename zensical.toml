@@ -1,29 +1,33 @@
 [project]
 site_name = "stringent"
 site_description = "Parse strings into Pydantic models using pattern matching"
-site_url = "https://py-stringent.readthedocs.io/"
+site_url = "https://py-stringent.readthedocs.io/en/latest/"
 repo_url = "https://github.com/eddiethedean/stringent"
 repo_name = "eddiethedean/stringent"
 edit_uri = "edit/main/docs/"
 nav = [
-  {"Home" = "index.md"},
-  {"Getting Started" = "getting-started.md"},
+  {"Getting Started" = [
+    {"Overview" = "index.md"},
+    {"Installation and First Model" = "getting-started.md"},
+  ]},
   {"Guides" = [
-    {"Basic Usage" = "basic-usage.md"},
+    {"Fields and Collections" = "basic-usage.md"},
+    {"Format Syntax" = "format-syntax.md"},
+    {"Parser Chains" = "chaining.md"},
     {"JSON Parsing" = "json-parsing.md"},
     {"Regex Parsing" = "regex-parsing.md"},
     {"Error Handling" = "error-handling.md"},
     {"Advanced Patterns" = "advanced-patterns.md"},
     {"FastAPI Integration" = "fastapi-integration.md"},
   ]},
-  {"User Guides" = [
+  {"Reference" = ["api-reference.md", "signatures.md"]},
+  {"Resources" = [
     "user-guides/index.md",
     "user-guides/migration-guide.md",
-    "user-guides/best-practices.md",
     "user-guides/quick-reference.md",
+    "user-guides/best-practices.md",
     "user-guides/troubleshooting.md",
   ]},
-  {"Reference" = ["api-reference.md", "signatures.md"]},
 ]
 
 [project.theme]

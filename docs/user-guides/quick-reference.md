@@ -1,36 +1,55 @@
 # Quick reference
 
+Import `Format`, `Regex` and `Json` from `stringent`. Use [`Annotated`](../getting-started.md) to reuse a pattern on a model field or with a Pydantic `TypeAdapter`.
+
+## Common expressions
+
+| Task | Expression |
+| --- | --- |
+| [Capture text](../format-syntax.md) | `Format("{sku}")` |
+| [Capture an integer](../format-syntax.md#typed-captures) | `Format("{quantity:d}")` |
+| [Allow an uncounted SKU](../format-syntax.md#optional-fields) | `Format("{sku},{quantity?}")` |
+| [Extract a named group](../regex-parsing.md) | `Regex(r"PO-(?P<number>\d+)")` |
+| [Try JSON first](../chaining.md) | <code>Json() &#124; Format("{sku}")</code> |
+| Inspect fields | `pattern.parse(text)` |
+| Validate a record | `adapter.validate_python(text)` |
+| [Validate a document](../json-parsing.md) | `adapter.validate_json(raw)` |
+| [Validate a list](../basic-usage.md#validate-a-collection) | `TypeAdapter(list[ParsedStockCount]).validate_python(rows)` |
+| [Inspect errors](../error-handling.md) | `exc.errors()` |
+
+A warehouse count sheet lists one SKU per row. A missing count means the shelf still needs checking. Zero means the shelf is empty. Negative counts fail validation.
+
 ```python
 from typing import Annotated
-from pydantic import BaseModel, TypeAdapter
-from stringent import Format, Regex
+from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter
+from stringent import Format
 
 
-class Point(BaseModel):
-    x: int
-    y: int
+class StockCount(BaseModel):
+    sku: str = Field(pattern=r"^[A-Z0-9]+-[A-Z0-9]+$")
+    quantity: NonNegativeInt | None = None
 
 
-pair = Format("{x:d},{y:d}")
-assert pair.parse("1,2") == {"x": 1, "y": 2}
-assert Regex("x=(?P<x>[0-9]+)").parse("x=4") == {"x": "4"}
-
-ParsedPoint = Annotated[Point, pair]
-assert TypeAdapter(list[ParsedPoint]).validate_python(["1,2"])[0].x == 1
-
-
-class Range(BaseModel):
-    start: int
-    end: int
-
-
-ParsedRange = Annotated[Range, Format("{start}:{end}")]
-range_adapter = TypeAdapter(ParsedRange)
-
-assert range_adapter.validate_python("1:3").end == 3
-assert range_adapter.validate_python({"start": 1, "end": 3}).start == 1
+pattern = Format("{sku},{quantity?}")
+ParsedStockCount = Annotated[StockCount, pattern]
+adapter = TypeAdapter(ParsedStockCount)
+text = "MUG-BLU,12"
+raw = '{"sku":"MUG-BLU","quantity":12}'
+rows = [text, "TEA-EARL", "FILTER-02,0"]
+assert pattern.parse(text)["quantity"] == "12"
+assert adapter.validate_python(text) == adapter.validate_json(raw)
+counts = TypeAdapter(list[ParsedStockCount]).validate_python(rows)
+assert counts[1].quantity is None
+assert counts[2].quantity == 0
 ```
 
-For [JSON input](../json-parsing.md), use `model_validate_json` for documents, `pydantic.Json[T]` for encoded fields and `stringent.Json() | pair` for mixed strings.
+## Exceptions
 
-See the [API reference](../api-reference.md) for exception types and all available options.
+| Direct extraction | During validation |
+| --- | --- |
+| `ParseMismatch` | `ValidationError` with `parse_mismatch` |
+| `ParseConversionError` | `ValidationError` with `parse_conversion` |
+| `ParseLimitError` | Propagates directly |
+| `ParseConfigError` including `PatternSyntaxError` | Propagates directly |
+
+Only `ParseMismatch` allows fallback. See the [API reference](../api-reference.md#exceptions) or [troubleshooting](troubleshooting.md).

@@ -12,7 +12,7 @@
 
 Turn strings into validated Pydantic models using format patterns and regular expressions. Compose parsers, handle optional fields, and preserve Pydantic’s validation errors.
 
-`"Alice | 30 | London"` → `Person(name='Alice', age=30, city='London')`
+`"MUG-BLU | 12"` → `OrderLine(sku='MUG-BLU', quantity=12)`
 
 ## Installation
 
@@ -24,59 +24,67 @@ python -m pip install stringent
 
 ## Quick start
 
-Attach a format to an ordinary Pydantic model with `Annotated`. Reuse the same type in lists, API requests or a standalone `TypeAdapter`.
+A warehouse imports order lines from a scanner, a supplier export and a web store. The scanner sends `"MUG-BLU | 12"`, the supplier sends `"TEA-EARL, 6"` and the store sends dictionaries. This warehouse uses two-part product codes (SKUs) such as `MUG-BLU` and requires a positive quantity.
 
 ```python
 from typing import Annotated
-from pydantic import BaseModel, TypeAdapter
+
+from pydantic import BaseModel, Field, PositiveInt
 from stringent import Format
 
 
-class Person(BaseModel):
-    name: str
-    age: int
-    city: str
+class OrderLine(BaseModel):
+    sku: str = Field(pattern=r"^[A-Z0-9]+-[A-Z0-9]+$")
+    quantity: PositiveInt
 
 
-ParsedPerson = Annotated[Person, Format("{name} | {age} | {city}")]
-person_adapter = TypeAdapter(ParsedPerson)
+pattern = Format("{sku} | {quantity}") | Format("{sku}, {quantity}")
+ParsedOrderLine = Annotated[OrderLine, pattern]
 
-person = person_adapter.validate_python("Alice | 30 | London")
-assert person == person_adapter.validate_python({"name": "Alice", "age": 30, "city": "London"})
-print(repr(person))
+
+class Order(BaseModel):
+    lines: list[ParsedOrderLine]
+
+
+order = Order.model_validate(
+    {
+        "lines": [
+            "MUG-BLU | 12",
+            "TEA-EARL, 6",
+            {"sku": "FILTER-02", "quantity": 4},
+        ]
+    }
+)
+print(sum(line.quantity for line in order.lines), "units to pick")
 ```
 
 **Output:**
 ```
-Person(name='Alice', age=30, city='London')
+22 units to pick
 ```
 
-## Choose an interface
+The `|` between parsers tries formats from left to right. Inside the quotes it is a literal delimiter. `Format` captures `"12"` as text and Pydantic converts it to an integer. A dictionary goes straight to Pydantic.
 
-| Task | Start with |
+## Reuse the same type
+
+| Task | Example |
 | --- | --- |
-| Extract a dictionary | `Format(pattern).parse(text)` |
-| Validate a standalone record | `TypeAdapter(ParsedPerson).validate_python(data)` |
-| Parse one field on an existing model | `Annotated[Member, Format(pattern)]` |
-| Validate a list without a wrapper model | `TypeAdapter(list[ParsedMember]).validate_python(rows)` |
-| Accept several text formats | `Format(first) \| Format(second)` |
-| Decode a JSON-encoded field | Pydantic’s `Json[T]` |
-| Accept JSON object strings and text patterns together | Stringent’s `Json() \| Format(pattern)` |
-| Inspect validation errors | Catch Pydantic’s `ValidationError` and call `exc.errors()` |
-| Validate a complete JSON document | Pydantic’s `model_validate_json` |
+| Define the type | `ParsedOrderLine = Annotated[OrderLine, pattern]` |
+| Validate one record | `TypeAdapter(ParsedOrderLine)` |
+| Validate a list | `TypeAdapter(list[ParsedOrderLine])` |
+| Declare a model field | `replacement: ParsedOrderLine` |
+| Inspect captures | `pattern.parse(text)` |
 
-## Extraction and validation
-
-`Format` extracts a dictionary. Plain placeholders capture strings. Pydantic converts `"30"` to the integer `30` because `Person.age` is typed as `int`. To extract an integer directly, use `{age:d}`.
+**Continue with `ParsedOrderLine` from Quick start.**
 
 ```python
-from stringent import Format
+from pydantic import TypeAdapter
 
-assert Format("{name} | {age}").parse("Alice | 30") == {"name": "Alice", "age": "30"}
-assert Format("{name} | {age:d}").parse("Alice | 30") == {"name": "Alice", "age": 30}
+lines = TypeAdapter(ParsedOrderLine)
+assert lines.validate_python("MUG-BLU, 12") == lines.validate_python(
+    {"sku": "MUG-BLU", "quantity": 12}
+)
 ```
-
-See [format syntax](https://py-stringent.readthedocs.io/en/latest/format-syntax/) for separators and optional fields. The spaces in `"Alice | 30"` matter. Use `"{name}|{age}"` to accept `"Alice|30"` too.
 
 ## Why Stringent?
 
@@ -91,137 +99,63 @@ If you only need to split one record, `parse`, `formatparse`, or Python’s `re`
 
 Stringent also includes strings in the generated input schema for parsed models and fields. Pydantic’s `ValidationError` preserves field names and list indices when validation fails.
 
-For example, a team can receive pipe-delimited records, comma-delimited records, and dictionaries in the same list. Declare the accepted formats once on the member type. If the second member has an invalid age, Pydantic identifies `members.1.age`.
+## Common patterns
 
-## Working with existing Pydantic models
+| Feature | Example | Behavior |
+| --- | --- | --- |
+| Named fields | `Format("{sku}, {quantity}")` | Captures text by field name |
+| Typed fields | `Format("{sku}, {quantity:d}")` | Extracts an integer quantity |
+| Optional fields | `Format("{sku}, {quantity}, {lot?}")` | Omits a missing or blank lot number |
+| JSON objects | `Json()` | Decodes a JSON object string |
+| Regular expressions | `Regex(r"PO-(?P<number>\d+)")` | Matches the entire trimmed input |
+| Multiple formats | `Json() \| Format("{sku}, {quantity}")` | Tries JSON first |
+| Reusable types | `Annotated[OrderLine, pattern]` | Parses a field before validation |
+| Collections | `list[ParsedOrderLine]` | Validates each item independently |
 
-Keep your existing `BaseModel` classes. Use `Annotated` to attach a parser only where you expect a string.
+Import `Format`, `Json` and `Regex` from `stringent`. Give optional fields a default such as `lot: str | None = None`.
 
 ```python
-from typing import Annotated
+from stringent import Format, Json, Regex
 
-from pydantic import BaseModel
-from stringent import Format
-
-
-class Member(BaseModel):
-    name: str
-    age: int
-
-
-member_pattern = Format("{name} | {age}") | Format("{name}, {age}")
-ParsedMember = Annotated[Member, member_pattern]
-
-
-class Team(BaseModel):
-    members: list[ParsedMember]
-
-
-team = Team.model_validate(
-    {
-        "members": [
-            "Alice | 30",
-            "Bob, 25",
-            {"name": "Charlie", "age": 35},
-        ]
-    }
-)
-print([member.age for member in team.members])
+assert Json().parse('{"sku":"MUG-BLU","quantity":12}')["quantity"] == 12
+assert Format("{sku},{quantity},{lot?}").parse("MUG-BLU,12") == {"sku": "MUG-BLU", "quantity": "12"}
+assert Regex(r"PO-(?P<number>\d+)").parse("PO-80421") == {"number": "80421"}
 ```
 
-**Output:**
-```
-[30, 25, 35]
-```
+Spaces in separators matter. Use `"{sku},{quantity}"` for both `"TEA-EARL,6"` and `"TEA-EARL, 6"`. See [format syntax](https://py-stringent.readthedocs.io/en/latest/format-syntax/#optional-fields) for missing values.
 
-### How multiple formats work
+## Validation errors
 
-The `|` between parsers tries them from left to right. The `|` inside the format string is a literal delimiter. Dictionaries go straight to Pydantic.
+The first successful extraction wins. Here the supplier sends a zero quantity on the second line. Pydantic enforces `PositiveInt` and identifies the line to correct.
 
-The first successful extraction wins. If Bob’s age is invalid, Pydantic reports the field error and Stringent stops trying alternatives.
-
-**Continue with `Team` from “Working with existing Pydantic models”.**
+**Continue with `Order` from Quick start.**
 
 ```python
 from pydantic import ValidationError
 
 try:
-    Team.model_validate({"members": ["Alice | 30", "Bob, unknown"]})
+    Order.model_validate({"lines": ["MUG-BLU | 12", "TEA-EARL, 0"]})
 except ValidationError as exc:
-    assert exc.errors()[0]["loc"] == ("members", 1, "age")
-else:
-    raise AssertionError("Expected an invalid age")
-```
-
-See [parser chains](https://py-stringent.readthedocs.io/en/latest/chaining/) for fallback rules and [best practices](https://py-stringent.readthedocs.io/en/latest/user-guides/best-practices/) for ordering parsers.
-
-## Where JSON fits
-
-For a complete JSON document, use `Model.model_validate_json()` or `TypeAdapter.validate_json()`. For a field that always contains encoded JSON, use `pydantic.Json[T]`. Both use Pydantic’s JSON validation rules.
-
-Use `stringent.Json()` in a chain when the same string could contain a JSON object or a text record. It extracts a dictionary for Pydantic to validate as Python input.
-
-**Continue with `Member` and `member_pattern` from “Working with existing Pydantic models”.**
-
-```python
-from pydantic import TypeAdapter
-from stringent import Json
-
-MixedMember = Annotated[Member, Json() | member_pattern]
-members = TypeAdapter(list[MixedMember]).validate_python(['{"name":"Ada","age":31}', "Bob, 25"])
-assert [member.age for member in members] == [31, 25]
-```
-
-For text records inside JSON, set extra-field and alias rules on the record model. Per-call `extra`, `by_alias` and `by_name` apply to structured objects and simple text records. Text records with dates or custom validators use the model’s settings. See [validation options](https://py-stringent.readthedocs.io/en/latest/json-parsing/#validation-options).
-
-See [JSON with Pydantic](https://py-stringent.readthedocs.io/en/latest/json-parsing/) for strict validation and nested examples.
-
-## Parser reference
-
-| Feature | Example | Behavior |
-| --- | --- | --- |
-| Named fields | `Format("{name}, {age}")` | Captures text by field name |
-| Typed fields | `Format("{name}, {age:d}")` | Extracts an integer age |
-| Optional fields | `Format("{name}, {age?}")` | Omits a missing or blank age |
-| JSON objects | `Json()` | Decodes a JSON object string |
-| Regular expressions | `Regex(r"id=(?P<id>\d+)")` | Matches the entire trimmed input |
-| Multiple formats | `Json() \| Format("{name}, {age}")` | Tries JSON first |
-| Reusable types | `Annotated[Member, member_pattern]` | Parses a field before validation |
-| Collections | `list[ParsedMember]` | Validates each item independently |
-
-Import `Format`, `Json` and `Regex` from `stringent`. If a capture can be omitted, give the corresponding model field a default such as `age: int | None = None`.
-
-For a [custom parser](https://py-stringent.readthedocs.io/en/latest/advanced-patterns/#custom-parsers), subclass `Parser` and implement `_parse()`. Callers use the same `parse()` method as the built-in parsers.
-
-## Handling invalid records
-
-For a batch, validate one row at a time and catch Pydantic’s `ValidationError`. The application decides whether to skip a row, store it for inspection, or stop processing.
-
-**Continue with `person_adapter` from “Quick start”.**
-
-```python
-from pydantic import ValidationError
-
-rows = ["Alice | invalid | London", "Bob | 25 | Paris"]
-people = []
-for line, row in enumerate(rows, start=1):
-    try:
-        people.append(person_adapter.validate_python(row))
-    except ValidationError as exc:
-        for issue in exc.errors():
-            print(line, issue["loc"], issue["type"])
-
-assert [person.name for person in people] == ["Bob"]
+    issue = exc.errors()[0]
+    print(issue["loc"], issue["msg"])
 ```
 
 **Output:**
 ```
-1 ('age',) int_parsing
+('lines', 1, 'quantity') Input should be greater than 0
 ```
 
 See the [failure matrix](https://py-stringent.readthedocs.io/en/latest/error-handling/#failure-matrix) for error codes. `ParseLimitError` and `ParseConfigError` propagate separately.
 
+## JSON input
+
+Use `model_validate_json()` for documents, `pydantic.Json[T]` for encoded fields and `stringent.Json()` in a chain for mixed text formats.
+
+**Set extra-field and alias rules on the record model** when they must apply to every input. Adding a default or allowing `None` on an integer field can change whether per-call overrides reach text records inside JSON. See [validation options](https://py-stringent.readthedocs.io/en/latest/json-parsing/#validation-options).
+
 ## Documentation
+
+Start with the [six practical recipes](https://py-stringent.readthedocs.io/en/latest/recipes/) for logs, API requests, environment settings, batches, nested records and shared types.
 
 - [Quick reference](https://py-stringent.readthedocs.io/en/latest/user-guides/quick-reference/) and [troubleshooting](https://py-stringent.readthedocs.io/en/latest/user-guides/troubleshooting/)
 - [Format syntax](https://py-stringent.readthedocs.io/en/latest/format-syntax/), [parser chains](https://py-stringent.readthedocs.io/en/latest/chaining/) and [best practices](https://py-stringent.readthedocs.io/en/latest/user-guides/best-practices/)

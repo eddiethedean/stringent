@@ -12,42 +12,42 @@ from pydantic import BaseModel, TypeAdapter
 from stringent import Format, Json
 
 
-class Person(BaseModel):
-    name: str
-    age: int
+class OrderLine(BaseModel):
+    sku: str
+    quantity: int
 
 
-class Record(BaseModel):
+class Order(BaseModel):
     id: int
-    person: Annotated[Person, Format("{name} | {age}")]
+    line: Annotated[OrderLine, Format("{sku} | {quantity}")]
 
 
-ParsedRecord = Annotated[Record, Json() | Format("{id}::{person}")]
-record_adapter = TypeAdapter(ParsedRecord)
+ParsedOrder = Annotated[Order, Json() | Format("{id}::{line}")]
+orders = TypeAdapter(ParsedOrder)
 
-assert record_adapter.validate_python("7::Ada | 31").person.age == 31
+assert orders.validate_python("80421::MUG-BLU | 12").line.quantity == 12
 ```
 
 ## Use Pydantic validation errors
 
-Call `record_adapter.validate_python(data)` for both strings and dictionaries. For JSON documents use `record_adapter.validate_json(data)`. The `strict` option controls type coercion. If you pass `extra`, `by_alias` or `by_name` to a JSON validation call, move rules that must cover embedded text records into the record model’s `ConfigDict`. See [validation options](../json-parsing.md#validation-options).
+Call `orders.validate_python(data)` for both strings and dictionaries. For JSON documents use `orders.validate_json(data)`. The `strict` option controls type coercion. If you pass `extra`, `by_alias` or `by_name` to a JSON validation call, move rules that must cover embedded text records into the record model’s `ConfigDict`. See [validation options](../json-parsing.md#validation-options).
 
 Replace result checks with `try` and `except ValidationError`. A successful call returns a model. On failure, `exc.errors()` lists the problems and their locations. If you need the original record for a retry, keep it in the caller. Validators can transform input, so an error location cannot reliably identify which raw values are safe to reuse.
 
-**Continue with `record_adapter` from the first example.**
+**Continue with `orders` from the first example.**
 
 ```python
 from pydantic import ValidationError
 
 try:
-    record_adapter.validate_python("7::Ada | unknown")
+    orders.validate_python("80421::MUG-BLU | unknown")
 except ValidationError as exc:
     print(exc.errors()[0]["loc"])
 ```
 
 **Output:**
 ```
-('person', 'age')
+('line', 'quantity')
 ```
 
 ## Update custom parsers and exception handling

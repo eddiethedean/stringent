@@ -55,10 +55,18 @@ class Page(HTMLParser):
         self.ids: set[str] = set()
         self.links: set[str] = set()
         self.canonicals: list[str] = []
+        self.blocks: list[str] = []
+        self.inline: list[str] = []
+        self._in_pre = False
+        self._parts: list[str] | None = None
         self.feed(html)
         self.close()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "pre":
+            self._in_pre = True
+        if tag == "code":
+            self._parts = []
         attributes = dict(attrs)
         if anchor := attributes.get("id"):
             self.ids.add(anchor)
@@ -67,6 +75,38 @@ class Page(HTMLParser):
                 self.links.add(href)
             if tag == "link" and attributes.get("rel") == "canonical":
                 self.canonicals.append(href)
+
+    def handle_data(self, data: str) -> None:
+        if self._parts is not None:
+            self._parts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "code" and self._parts is not None:
+            target = self.blocks if self._in_pre else self.inline
+            target.append("".join(self._parts).rstrip())
+            self._parts = None
+        if tag == "pre":
+            self._in_pre = False
+
+
+def check_examples(source: Path, page: Page) -> None:
+    """Check the text readers can copy after syntax highlighting and entity decoding."""
+    for code in page.inline:
+        if r" \| " in code:
+            raise ValueError(f"Escaped parser operator on {source}: {code}")
+
+    # Check every fence in order, including shell commands and plain outputs.
+    # Inline snippets cannot substitute for a missing example or output.
+    fences = [token for token in MarkdownIt().parse(source.read_text()) if token.type == "fence"]
+    if len(fences) != len(page.blocks):
+        raise ValueError(
+            f"Rendered example count differs on {source}: "
+            f"expected {len(fences)}, found {len(page.blocks)}"
+        )
+    for fence, visible in zip(fences, page.blocks, strict=True):
+        if fence.content.rstrip() != visible:
+            assert fence.map is not None
+            raise ValueError(f"Rendered example differs from {source}:{fence.map[0] + 1}")
 
 
 def check_site(root: Path = ROOT, base: str = DOCS) -> None:
@@ -78,6 +118,7 @@ def check_site(root: Path = ROOT, base: str = DOCS) -> None:
         page = Page((root / "site" / folder / "index.html").read_text())
         if page.canonicals != [url]:
             raise ValueError(f"Expected canonical {url}, found {page.canonicals}")
+        check_examples(source, page)
         pages[url] = page
 
     for url, page in pages.items():

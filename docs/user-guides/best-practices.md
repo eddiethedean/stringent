@@ -7,6 +7,8 @@
 - Keep custom parser instances stateless. Instances in a class definition may serve many validation calls.
 - Use Pydantic validators for domain rules. Pass request-specific information through `context`.
 
+A picker requests four units. Pass the current stock in `context` so the same parser can check a second request against the same inventory snapshot.
+
 ```python
 from typing import Annotated
 from pydantic import BaseModel, TypeAdapter
@@ -14,27 +16,27 @@ from pydantic import ValidationError, ValidationInfo, field_validator
 from stringent import Format
 
 
-class Reading(BaseModel):
+class PickRequest(BaseModel):
     count: int
 
     @field_validator("count")
     @classmethod
     def check_limit(cls, value: int, info: ValidationInfo) -> int:
-        if info.context and value > info.context["limit"]:
-            raise ValueError("Count exceeds the requested limit")
+        if info.context and value > info.context["available"]:
+            raise ValueError("Requested units exceed available stock")
         return value
 
 
-ParsedReading = Annotated[Reading, Format("{count:d}")]
-reading_adapter = TypeAdapter(ParsedReading)
+ParsedPick = Annotated[PickRequest, Format("pick={count:d}")]
+picks = TypeAdapter(ParsedPick)
 
-assert reading_adapter.validate_python("4", strict=True, context={"limit": 5}).count == 4
+assert picks.validate_python("pick=4", strict=True, context={"available": 5}).count == 4
 try:
-    reading_adapter.validate_python("6", context={"limit": 5})
+    picks.validate_python("pick=6", context={"available": 5})
 except ValidationError as exc:
     assert exc.errors()[0]["loc"] == ("count",)
 else:
-    raise AssertionError("Expected the request limit to apply")
+    raise AssertionError("Expected insufficient stock")
 ```
 
 ## Next steps

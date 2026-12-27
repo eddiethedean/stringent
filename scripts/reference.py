@@ -4,56 +4,28 @@ import argparse
 import inspect
 import re
 from collections.abc import Callable
-from dataclasses import is_dataclass
 from pathlib import Path
-from typing import get_type_hints
+from string import Template
 
 import stringent
 
-TARGET = Path("docs/signatures.md")
+TARGET = Path("docs/api-reference.md")
 
 
 def signature(obj: Callable[..., object]) -> str:
     """Show public input types, excluding module paths."""
     sig = inspect.signature(obj)
-    if isinstance(obj, type) and is_dataclass(obj):
-        hints = get_type_hints(obj.__init__)
-        sig = sig.replace(
-            parameters=[
-                param.replace(annotation=hints.get(param.name, param.annotation))
-                for param in sig.parameters.values()
-            ]
-        )
     return re.sub(r"(?:stringent\.\w+|collections\.abc|typing)\.|~(?=\w)", "", str(sig))
 
 
 def render() -> str:
-    lines = ["# Public signatures", "", "Generated from the public exports of `stringent`.", ""]
-    for name in stringent.__all__:
-        obj = getattr(stringent, name)
-        lines.extend([f"## `{name}`", "", (inspect.getdoc(obj) or "").split("\n")[0], ""])
-        if isinstance(obj, type) and is_dataclass(obj):
-            lines.extend([f"`{name}{signature(obj)}`", ""])
-        if (
-            isinstance(obj, type)
-            and issubclass(obj, stringent.Parser)
-            and obj is not stringent.Parser
-        ):
-            lines.extend(["Inherits [`Parser.parse()`](#parser).", ""])
-        for method in ("parse", "_parse"):
-            if method == "_parse" and obj is not stringent.Parser:
-                continue
-            if method in vars(obj):
-                fn = getattr(obj, method)
-                lines.extend(
-                    [
-                        f"### `{method}{signature(fn)}`",
-                        "",
-                        (inspect.getdoc(fn) or "").split("\n")[0],
-                        "",
-                    ]
-                )
-    return "\n".join(lines)
+    template = Template(Path(__file__).with_name("api-reference.md").read_text())
+    parsers = (stringent.Format, stringent.Regex, stringent.Json)
+    return template.substitute(
+        {cls.__name__: cls.__name__ + signature(cls) for cls in parsers},
+        parse="parse" + signature(stringent.Parser.parse),
+        _parse="_parse" + signature(stringent.Parser._parse),
+    )
 
 
 if __name__ == "__main__":

@@ -6,8 +6,8 @@
 from stringent import Regex
 
 log = Regex(r"(?P<level>[A-Z]+) (?P<message>.+?)(?: #(?P<code>\d+))?")
-assert log.parse("INFO Ready") == {"level": "INFO", "message": "Ready"}
-assert log.parse("ERROR Timeout #504")["code"] == "504"
+assert log.parse("INFO Worker connected") == {"level": "INFO", "message": "Worker connected"}
+assert log.parse("ERROR Upstream timeout #504")["code"] == "504"
 ```
 
 ## Checking a string or extracting fields
@@ -64,7 +64,7 @@ A prefix alone cannot win a chain. Match extra content explicitly if you want to
 from stringent import Format, Regex
 
 parser = Regex(r"(?P<id>\d+)") | Format("{id}:{name}")
-assert parser.parse("42:Alice") == {"id": "42", "name": "Alice"}
+assert parser.parse("1042:Leah Park") == {"id": "1042", "name": "Leah Park"}
 ```
 
 ## Invalid patterns

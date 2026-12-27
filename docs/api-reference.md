@@ -1,34 +1,111 @@
 # API reference
 
-Import the public interface from `stringent`. See [generated signatures](signatures.md) for exact types.
+Import public names from `stringent`. Every built-in parser is immutable and inherits [`Parser.parse()`](#parser). Attach a parser to a type with [`Annotated`](#pydantic-integration) or call `parse` to inspect a dictionary.
 
-## Parsers
+## `Format`
 
-| Expression | Behavior |
-| --- | --- |
-| `Format(pattern)` | Extract typed or optional fields using [format syntax](format-syntax.md). |
-| `Json()` | Decode an object with `pydantic_core.from_json` for mixed-format chains. |
-| `Regex(pattern)` | Match the entire trimmed input and extract named captures. |
-| `a \| b` | [Try a nonempty sequence](chaining.md) in order, advancing on `ParseMismatch`. |
+`Format(pattern: str) -> None`
 
-Built-in parser definitions are frozen. `a | b` creates a new parser that tries the alternatives from left to right. A parser's `parse(value)` returns a dictionary. Passing a non-string directly raises `TypeError`.
+Match the whole trimmed string with [named placeholders](format-syntax.md). Plain fields capture text. Typed fields convert during extraction. Blank optional fields disappear from the dictionary.
+
+```python
+from stringent import Format
+
+assert Format("{item} x{count:d}").parse("TEA-EARL x3") == {"item": "TEA-EARL", "count": 3}
+```
+
+Conflicting capture paths raise `PatternSyntaxError`. A mismatch raises `ParseMismatch`. Failed conversions raise `ParseConversionError`. Ambiguous optional layouts can reach `ParseLimitError`.
+
+## `Regex`
+
+`Regex(pattern: str) -> None`
+
+Match the entire trimmed input. Named groups supply trimmed strings. Unmatched groups are omitted. See [regex parsing](regex-parsing.md).
+
+```python
+from stringent import Regex
+
+assert Regex(r"PO-(?P<id>\d+)").parse("PO-80421") == {"id": "80421"}
+```
+
+An invalid pattern or one without named groups raises `PatternSyntaxError`. A failed match raises `ParseMismatch`.
+
+## `Json`
+
+`Json() -> None`
+
+Decode a JSON object using `pydantic_core.from_json`. Use this parser for [mixed-format records](json-parsing.md#mixed-format-records).
+
+```python
+from stringent import Json
+
+assert Json().parse('{"id":80421}') == {"id": 80421}
+```
+
+Malformed input and non-object values raise `ParseMismatch`. Decoder depth and numeric range failures raise `ParseLimitError` and `ParseConversionError` respectively.
+
+## `Parser`
+
+Subclass `Parser` for [custom extraction](advanced-patterns.md#custom-parsers).
+
+### `parse(self, value: str) -> dict[str, Any]`
+
+Call this final method with a string. It returns a dictionary. Passing a different input type raises `TypeError`.
+
+### `_parse(self, value: str) -> dict[str, Any]`
+
+Implement this hook. Return a dictionary or raise `ParseMismatch` to allow fallback. Overriding `parse` or returning a non-dictionary raises `ParseConfigError`.
+
+```python
+from stringent import Parser, ParseMismatch
+
+
+class Handle(Parser):
+    def _parse(self, value: str) -> dict[str, str]:
+        if not value.startswith("@"):
+            raise ParseMismatch("Expected @")
+        return {"name": value[1:]}
+
+
+assert Handle().parse("@ada") == {"name": "ada"}
+```
+
+## Parser composition
+
+`a | b` creates a new parser. Only `ParseMismatch` advances the [chain](chaining.md). The first successful extraction wins. If every alternative fails to match, the chain raises `ParseMismatch`.
 
 ```python
 from stringent import Format, Json
 
-parser = Json() | Format("event={id:d}")
-assert parser.parse("event=7") == {"id": 7}
+parser = Json() | Format("order={id:d}")
+assert parser.parse("order=80421") == parser.parse('{"id":80421}')
 ```
-
-Subclass `Parser` and implement `_parse(self, value: str)` to support composition and Pydantic metadata. The inherited `parse()` method is final and checks the input and return value. See [custom parsers](advanced-patterns.md#custom-parsers).
 
 ## Pydantic integration
 
-`Annotated[T, pattern]` extracts strings into dictionaries before validating `T`. Use a target that accepts a dictionary, such as a Pydantic model or `dict[str, int]`. Structured inputs pass through. Validation schemas include a string alternative. Serialization schemas describe `T`.
+`Annotated[T, pattern]` extracts strings before validating `T`. Structured inputs pass through. Validation schemas include a string alternative. Serialization schemas describe `T`.
 
-Stringent raises `ParseConfigError` during schema construction for known incompatible targets, including scalar aliases, enums, secret strings, paths, sequence types and scalar `RootModel` targets. Custom validators may accept dictionaries even when the final type is scalar. Pydantic checks those inputs at validation time. One example is `Annotated[int, Format("value={value}")]`. To parse a single number, put `Format("value={value}")` on a model with a `value: int` field. If a custom validator already accepts a dictionary, place its `BeforeValidator` metadata to the left of the parser so it receives the extracted fields.
+**Invalid scalar target.** Building `TypeAdapter(Annotated[int, Format("value={value}")])` raises `ParseConfigError` because `int` cannot receive the extracted dictionary. Give the capture a model field instead.
 
-For standalone records, build `adapter = TypeAdapter(Annotated[T, pattern])` once. Use `adapter.validate_python(data)` for strings or structured input and `adapter.validate_json(data)` for complete JSON documents. Both methods accept `strict` and `context`. For text inside JSON, configure extra keys and aliases on the record model. See [validation options](json-parsing.md#validation-options) for the scope of per-call overrides and parent field access. For a field containing encoded JSON, use `pydantic.Json[T]`. See [JSON with Pydantic](json-parsing.md) for strict validation rules. A successful call returns the validated model. Catch Pydantic’s `ValidationError` to [inspect invalid inputs](error-handling.md).
+```python
+from typing import Annotated
+from pydantic import BaseModel, TypeAdapter
+from stringent import Format
+
+
+class Measurement(BaseModel):
+    value: int
+
+
+ParsedMeasurement = Annotated[Measurement, Format("value={value}")]
+adapter = TypeAdapter(ParsedMeasurement)
+assert adapter.validate_python("value=7").value == 7
+assert adapter.validate_json('{"value":7}').value == 7
+```
+
+Mappings such as `dict[str, int]` also work. To supply a custom validator that accepts a dictionary, place its `BeforeValidator` to the left of the parser in `Annotated`.
+
+Both adapter methods support `strict` and `context`. Configure extra keys and aliases on the record model for text inside JSON. See [validation options](json-parsing.md#validation-options).
 
 ## Exceptions
 

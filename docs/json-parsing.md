@@ -7,76 +7,89 @@ Choose the API based on where the JSON appears.
 | A complete document | `Model.model_validate_json(raw)` |
 | A JSON array of records | `TypeAdapter(list[Model]).validate_json(raw)` |
 | One field containing encoded JSON | `pydantic.Json[Model]` |
-| A string that could be a JSON object or a text record | `stringent.Json() \| Format(pattern)` |
+| A string that could be a JSON object or a text record | <code>stringent.Json() &#124; Format(pattern)</code> |
 
 ## Complete documents
 
-Pydantic decodes the document and validates each field. A pattern can still handle text inside it.
+Pydantic decodes the document and validates each field. Here a warehouse receives order lines as both scanner strings and structured objects.
 
 ```python
 from typing import Annotated
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, PositiveInt, TypeAdapter
 from stringent import Format
 
 
-class User(BaseModel):
-    name: str
-    age: int
+class OrderLine(BaseModel):
+    sku: str = Field(pattern=r"^[A-Z0-9]+-[A-Z0-9]+$")
+    quantity: PositiveInt
 
 
-ParsedUser = Annotated[User, Format("{name} | {age}")]
+ParsedLine = Annotated[OrderLine, Format("{sku} | {quantity}")]
 
-user = User.model_validate_json('{"name":"Ada","age":31}')
-rows = TypeAdapter(list[ParsedUser]).validate_json('["Ada | 31", {"name":"Ada","age":31}]')
-assert rows == [user, user]
+line = OrderLine.model_validate_json('{"sku":"MUG-BLU","quantity":12}')
+rows = TypeAdapter(list[ParsedLine]).validate_json(
+    '["MUG-BLU | 12", {"sku":"TEA-EARL","quantity":6}]'
+)
+assert rows == [line, OrderLine(sku="TEA-EARL", quantity=6)]
 ```
 
 ## Encoded fields
 
 Use Pydantic’s `Json[T]` when one field always contains a JSON string. Pydantic decodes it and validates the result as `T`. For an already decoded object, declare the field as `T`.
 
-**Continue with `User` and `user` from Complete documents.**
-
 ```python
 import pydantic
 
 
+class CartItem(pydantic.BaseModel):
+    sku: str = pydantic.Field(pattern=r"^[A-Z0-9]+-[A-Z0-9]+$")
+    quantity: pydantic.PositiveInt
+
+
 class Envelope(pydantic.BaseModel):
-    user: pydantic.Json[User]
+    line: pydantic.Json[CartItem]
 
 
-envelope = Envelope.model_validate({"user": '{"name":"Ada","age":31}'})
-assert envelope.user == user
+envelope = Envelope.model_validate({"line": '{"sku":"MUG-BLU","quantity":12}'})
+assert envelope.line == CartItem(sku="MUG-BLU", quantity=12)
 ```
 
 ## Mixed-format records
 
-Use Stringent’s `Json()` when an encoded object is one of several possible text formats. Put it before a pattern that could capture the entire object as text.
+Use Stringent’s `Json()` when an encoded object is one of several possible text formats. A bare SKU adds one unit to a cart. An encoded object can specify a larger quantity. Try `Json()` first.
+
+Malformed JSON and arrays raise `ParseMismatch`, so the chain tries `Format("{sku}")` next. That pattern captures almost any text. This store accepts only two groups of uppercase letters or digits separated by a hyphen. That rule keeps truncated objects and arrays out of the cart.
 
 ```python
 from typing import Annotated
 
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, PositiveInt, TypeAdapter, ValidationError
 from stringent import Format, Json
 
 
-class Member(BaseModel):
-    name: str
-    age: int = 0
+class CartLine(BaseModel):
+    sku: str = Field(pattern=r"^[A-Z0-9]+-[A-Z0-9]+$")
+    quantity: PositiveInt = 1
 
 
-MixedMember = Annotated[Member, Json() | Format("{name}")]
-adapter = TypeAdapter(MixedMember)
-assert adapter.validate_python("Ada").age == 0
-assert adapter.validate_python('{"name":"Ada","age":31}').age == 31
-assert adapter.validate_python({"name": "Ada", "age": 31}).age == 31
+MixedCartLine = Annotated[CartLine, Json() | Format("{sku}")]
+adapter = TypeAdapter(MixedCartLine)
+assert adapter.validate_python("MUG-BLU").quantity == 1
+assert adapter.validate_python('{"sku":"MUG-BLU","quantity":12}').quantity == 12
+assert adapter.validate_python({"sku": "MUG-BLU", "quantity": 12}).quantity == 12
 
-try:
-    adapter.validate_python('{"name":"Ada","age":"invalid"}')
-except ValidationError as exc:
-    assert exc.errors()[0]["loc"] == ("age",)
-else:
-    raise AssertionError("Invalid age must stop the chain")
+for text, field in [
+    ('{"sku":"MUG-BLU","quantity":', "sku"),
+    ("[]", "sku"),
+    ('{"sku":"MUG-BLU","quantity":"invalid"}', "quantity"),
+    ('{"sku":"MUG-BLU","quantity":-1}', "quantity"),
+]:
+    try:
+        adapter.validate_python(text)
+    except ValidationError as exc:
+        assert exc.errors()[0]["loc"] == (field,)
+    else:
+        raise AssertionError(f"Unexpected cart line: {text}")
 ```
 
 Once `Json()` extracts the object, the chain stops. A Pydantic union may try another branch after a validation failure. Use a [parser chain](chaining.md) when a successful extraction must determine the format.
@@ -85,10 +98,10 @@ Once `Json()` extracts the object, the chain stops. A Pydantic union may try ano
 
 Pydantic accepts ISO date strings in structured JSON with `strict=True`. A parser returns a Python dictionary, where a strict date field requires a Python date. Typed captures and custom objects retain their Python types. When a record has custom validators, validators inside the parser annotation see `info.mode == "python"`. Structured JSON objects keep JSON mode. If a before-validator supplies Python objects such as dates or existing models, Stringent passes those objects through without serializing them.
 
-**Continue with `BaseModel`, `ValidationError` and `Json` from Mixed-format records.**
-
 ```python
 from datetime import date
+from pydantic import BaseModel, ValidationError
+from stringent import Json
 
 
 class Event(BaseModel):
@@ -107,20 +120,52 @@ else:
 
 ## Validation options
 
-Set extra-field handling and accepted aliases on the **record model** when every input must follow the same rules. For example, a request that uses only `extra="forbid"` at the call site can still accept unexpected fields in a text record inside JSON.
+**Configure extra fields and aliases on the record model** when the same rules must cover every input. For text inside JSON, even changing `quantity: int` to `quantity: int = 1` can stop per-call options from reaching the extracted fields. The cart above uses a default of one. A nullable field such as `quantity: int | None` also changes this behavior, even when the field is required.
+
+```python
+from typing import Annotated
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, TypeAdapter, ValidationError
+from stringent import Format
+
+
+class StockCount(BaseModel):
+    sku: str = Field(pattern=r"^[A-Z0-9]+-[A-Z0-9]+$")
+    quantity: NonNegativeInt | None = None
+
+
+class StrictStockCount(StockCount):
+    model_config = ConfigDict(extra="forbid")
+
+
+pattern = Format("{sku}|{quantity}|{note}")
+raw_count = '"MUG-BLU|12|recount"'
+loose = TypeAdapter(Annotated[StockCount, pattern])
+# With a nullable field the extracted dictionary uses StockCount's own defaults.
+assert loose.validate_json(raw_count, extra="forbid").quantity == 12
+
+strict_counts = TypeAdapter(Annotated[StrictStockCount, pattern])
+for document in (raw_count, '{"sku":"MUG-BLU","quantity":12,"note":"recount"}'):
+    try:
+        strict_counts.validate_json(document)
+    except ValidationError as exc:
+        assert exc.errors()[0]["type"] == "extra_forbidden"
+        assert exc.errors()[0]["loc"] == ("note",)
+    else:
+        raise AssertionError("Unexpected field accepted")
+```
 
 | Input reaching the parsed type | `strict` and `context` | Per-call `extra`, `by_alias` and `by_name` |
 | --- | --- | --- |
 | Text or a dictionary passed to `validate_python` | Preserved | Applied |
 | A structured object in a JSON document | Preserved | Applied |
-| A text record inside JSON with simple fields such as `int` and `str` | Preserved | Applied |
-| A text record that requires separate Python validation, for example with dates, tuples or custom validators | Preserved | The record model’s own settings apply |
+| A text record on the direct validation path, such as a model with only required `int` and `str` fields and no custom validators | Preserved | Applied |
+| A text record that requires separate Python validation, for example with defaults, nullable fields, dates, tuples or custom validators | Preserved | The record model’s own settings apply |
 
-Stringent uses Pydantic’s normal validation path for simple fields and their lists and string-keyed dictionaries. Adding a field that needs different Python and JSON rules can change which overrides apply. A mapping field inherits its enclosing model’s configuration on either path.
+Stringent uses Pydantic’s normal validation path for simple required fields and their lists and string-keyed dictionaries. A single field that needs separate validation changes which overrides apply to the entire text record. A mapping field inherits its enclosing model’s configuration on either path.
 
 Pydantic’s `Json[T]` starts a new JSON document even when the outer call uses `validate_python`. Apply the JSON rows of the table to its decoded content. Stringent’s `Json()` is an extractor, so a Python string passed to `validate_python` still uses the first row.
 
-Here, both the structured object and the text record accept the alias `n`. The model rejects unexpected keys in either form.
+A supplier labels the number of units per pack as `qty`. The same alias works for objects and text. The model rejects unexpected keys in either form.
 
 ```python
 from typing import Annotated
@@ -129,17 +174,17 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from stringent import Format
 
 
-class Reading(BaseModel):
+class PackSize(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=False)
-    number: int = Field(alias="n")
+    quantity: int = Field(alias="qty")
 
 
-ParsedReading = Annotated[Reading, Format("n={n},{note}") | Format("n={n}")]
-readings = TypeAdapter(list[ParsedReading])
-assert [r.number for r in readings.validate_json('[{"n":1},"n=2"]')] == [1, 2]
+ParsedPackSize = Annotated[PackSize, Format("qty={qty},{note}") | Format("qty={qty}")]
+pack_sizes = TypeAdapter(list[ParsedPackSize])
+assert [r.quantity for r in pack_sizes.validate_json('[{"qty":1},"qty=2"]')] == [1, 2]
 
 try:
-    readings.validate_json('[{"n":1},"n=2,unknown"]')
+    pack_sizes.validate_json('[{"qty":1},"qty=2,rush"]')
 except ValidationError as exc:
     assert exc.errors()[0]["loc"] == (1, "note")
     assert exc.errors()[0]["type"] == "extra_forbidden"
@@ -151,24 +196,35 @@ else:
 
 For a JSON string with a custom validator inside the parser annotation, Stringent validates the extracted dictionary in a separate Python call. A validator inside that call cannot see the enclosing field name or earlier fields on the parent through `info.field_name` or `info.data`. Validators on the extracted model still see their own fields. For a check that needs a sibling on the parent, use a field validator on the parent or place `AfterValidator` to the right of the parser.
 
-**Continue with `Reading` and the imports from Validation options.**
-
 ```python
-from pydantic import AfterValidator, ValidationInfo
+from typing import Annotated
+from pydantic import AfterValidator, BaseModel, PositiveInt, ValidationError, ValidationInfo
+from stringent import Format
 
 
-def check_limit(reading: Reading, info: ValidationInfo) -> Reading:
-    if reading.number > info.data["limit"]:
-        raise ValueError("Reading exceeds the limit")
-    return reading
+class Reservation(BaseModel):
+    quantity: PositiveInt
 
 
-class Report(BaseModel):
-    limit: int
-    reading: Annotated[Reading, Format("n={n}"), AfterValidator(check_limit)]
+def check_capacity(reservation: Reservation, info: ValidationInfo) -> Reservation:
+    if reservation.quantity > info.data["capacity"]:
+        raise ValueError("Reservation exceeds capacity")
+    return reservation
 
 
-assert Report.model_validate_json('{"limit":3,"reading":"n=2"}').reading.number == 2
+class Booking(BaseModel):
+    capacity: int
+    reservation: Annotated[Reservation, Format("qty={quantity}"), AfterValidator(check_capacity)]
+
+
+booking = Booking.model_validate_json('{"capacity":3,"reservation":"qty=2"}')
+assert booking.reservation.quantity == 2
+try:
+    Booking.model_validate_json('{"capacity":3,"reservation":"qty=4"}')
+except ValidationError as exc:
+    assert exc.errors()[0]["loc"] == ("reservation",)
+else:
+    raise AssertionError("Booking exceeds available seats")
 ```
 
 ## Decoder limits

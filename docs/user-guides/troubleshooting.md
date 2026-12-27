@@ -15,8 +15,8 @@ A plain capture is text. Use a typed format placeholder or supply a JSON number.
 ```python
 from stringent import Format
 
-assert Format("{age}").parse("31") == {"age": "31"}
-assert Format("{age:d}").parse("31") == {"age": 31}
+assert Format("{quantity}").parse("12") == {"quantity": "12"}
+assert Format("{quantity:d}").parse("12") == {"quantity": 12}
 ```
 
 ## A date works in JSON but fails after extraction
@@ -29,7 +29,7 @@ Reduce nesting or encode unusually large identifiers as quoted strings. Decoder 
 
 ## An optional field disappears
 
-Inspect the dictionary from `Format.parse` before validation. With `"{name}, {age?}"` the input `"Ada,31"` can become a single name. Use `"{name},{age?}"` for both spacings. A broad fallback such as `Format("{name}")` can also swallow invalid ages. Use an optional text capture and validate the age as an integer. See [optional fields](../format-syntax.md#optional-fields).
+Inspect the dictionary from `Format.parse` before validation. With `"{sku}, {quantity?}"` the input `"MUG-BLU,12"` can become a single SKU. Use `"{sku},{quantity?}"` for both spacings. A broad fallback such as `Format("{sku}")` can also swallow invalid quantities. Use an optional text capture and validate the quantity as an integer. See [optional fields](../format-syntax.md#optional-fields).
 
 ## A delimiter occurs inside a value
 

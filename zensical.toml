@@ -12,6 +12,7 @@ nav = [
   ]},
   {"Guides" = [
     {"Fields and Collections" = "basic-usage.md"},
+    "recipes.md",
     {"Format Syntax" = "format-syntax.md"},
     {"Parser Chains" = "chaining.md"},
     {"JSON with Pydantic" = "json-parsing.md"},
@@ -20,11 +21,10 @@ nav = [
     {"Advanced Patterns" = "advanced-patterns.md"},
     {"FastAPI Integration" = "fastapi-integration.md"},
   ]},
-  {"Reference" = ["api-reference.md", "signatures.md"]},
+  {"Reference" = ["api-reference.md", "user-guides/quick-reference.md"]},
   {"Resources" = [
     "user-guides/index.md",
     "user-guides/migration-guide.md",
-    "user-guides/quick-reference.md",
     "user-guides/best-practices.md",
     "user-guides/troubleshooting.md",
   ]},

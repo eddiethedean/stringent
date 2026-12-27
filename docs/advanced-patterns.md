@@ -37,17 +37,21 @@ When models share a format, put one parser around the union, as in `Annotated[Sh
 
 For distinct formats, attach a parser to each branch. Pydantic’s `Tag` gives the branch a short name in validation errors. The tag belongs after the parser in the annotation.
 
-**Continue with `Account`, `Tagged` and the imports from Custom parsers.**
-
 ```python
-from pydantic import Tag, ValidationError
+from typing import Annotated
+from pydantic import BaseModel, Tag, ValidationError
+from stringent import Format
 
 
 class External(BaseModel):
     name: str
 
 
-LocalInput = Annotated[Account, Tagged(), Tag("local")]
+class Local(BaseModel):
+    name: str
+
+
+LocalInput = Annotated[Local, Format("@{name}"), Tag("local")]
 ExternalInput = Annotated[External, Format("external={name}"), Tag("external")]
 
 
@@ -55,7 +59,7 @@ class Event(BaseModel):
     actor: LocalInput | ExternalInput
 
 
-assert isinstance(Event.model_validate({"actor": "@ada"}).actor, Account)
+assert isinstance(Event.model_validate({"actor": "@ada"}).actor, Local)
 assert isinstance(Event.model_validate({"actor": "external=ada"}).actor, External)
 try:
     Event.model_validate({"actor": "?"})

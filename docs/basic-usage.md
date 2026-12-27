@@ -2,7 +2,7 @@
 
 ## Parse one field
 
-Use `Annotated` to tell Pydantic where a string can appear. Here only the owner needs a parser.
+Use `Annotated` to tell Pydantic where a string can appear. A help desk receives the ticket owner as a display name followed by an employee ID.
 
 ```python
 from typing import Annotated
@@ -10,24 +10,24 @@ from pydantic import BaseModel
 from stringent import Format
 
 
-class Person(BaseModel):
+class Employee(BaseModel):
     name: str
-    age: int
+    employee_id: int
 
 
-ParsedPerson = Annotated[Person, Format("{name} | {age}")]
+ParsedEmployee = Annotated[Employee, Format("{name} | {employee_id}")]
 
 
 class Ticket(BaseModel):
-    owner: ParsedPerson
+    owner: ParsedEmployee
 
 
-ticket = Ticket.model_validate({"owner": "Alice | 30"})
-assert ticket.owner.age == 30
-assert ticket.model_dump() == {"owner": {"name": "Alice", "age": 30}}
+ticket = Ticket.model_validate({"owner": "Leah Park | 1042"})
+assert ticket.owner.employee_id == 1042
+assert ticket.model_dump() == {"owner": {"name": "Leah Park", "employee_id": 1042}}
 ```
 
-A field without a default remains required. Declare `owner: ParsedPerson | None = None` to accept null and omitted values.
+A field without a default remains required. Declare `owner: ParsedEmployee | None = None` to accept null and omitted values.
 
 ## Validate a collection
 
@@ -35,54 +35,57 @@ Use `TypeAdapter` for a list without an enclosing model. Put the parser on the e
 
 ```python
 from typing import Annotated
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 from stringent import Format
 
 
 class Reading(BaseModel):
-    station: str
-    value: float
+    sensor: str
+    humidity: float = Field(ge=0, le=100)
 
 
-ParsedReading = Annotated[Reading, Format("{station}={value}")]
+ParsedReading = Annotated[Reading, Format("{sensor}={humidity}%")]
 adapter = TypeAdapter(list[ParsedReading])
-rows = adapter.validate_python(["oak=3.5", {"station": "pine", "value": 8}])
-print([row.value for row in rows])
+rows = adapter.validate_python(["north-01=63.5%", {"sensor": "roof-01", "humidity": 48}])
+assert adapter.validate_json('["north-01=63.5%", {"sensor":"roof-01","humidity":48}]') == rows
+print([row.humidity for row in rows])
 ```
 
 **Output:**
 ```
-[3.5, 8.0]
-```
-
-To validate the same collection from a JSON document, pass the document directly to Pydantic.
-
-**Continue with `adapter` from the collection example.**
-
-```python
-assert adapter.validate_json('["oak=3.5", {"station":"pine","value":8}]') == rows
+[63.5, 48.0]
 ```
 
 ## Field parsing and aliases
 
-Pydantic resolves aliases before parsing a field. Use `AliasChoices` when a source can supply the same person at different paths.
-
-**Continue with `ParsedPerson` from the first example.**
+Pydantic resolves aliases before parsing a field. Use `AliasChoices` when a source can supply the same employee at different paths.
 
 ```python
-from pydantic import AliasChoices, AliasPath, Field
+from typing import Annotated
+from pydantic import AliasChoices, AliasPath, BaseModel, Field
+from stringent import Format
 
 
-class Record(BaseModel):
-    owner: ParsedPerson = Field(
+class Contact(BaseModel):
+    name: str
+    employee_id: int
+
+
+ParsedContact = Annotated[Contact, Format("{name} | {employee_id}")]
+
+
+class Incident(BaseModel):
+    owner: ParsedContact = Field(
         validation_alias=AliasChoices("user", AliasPath("details", "owner"))
     )
-    guests: list[ParsedPerson] = Field(default_factory=list)
+    watchers: list[ParsedContact] = Field(default_factory=list)
 
 
-record = Record.model_validate({"details": {"owner": "Alice | 30"}, "guests": ["Bob | 28"]})
-assert record.owner.age == 30
-assert record.guests[0].name == "Bob"
+record = Incident.model_validate(
+    {"details": {"owner": "Leah Park | 1042"}, "watchers": ["Omar Ruiz | 2185"]}
+)
+assert record.owner.employee_id == 1042
+assert record.watchers[0].name == "Omar Ruiz"
 ```
 
 ## Multiple patterns and chaining
@@ -95,16 +98,24 @@ An [optional placeholder](format-syntax.md#optional-fields) can omit a key. Give
 
 ## Strict validation
 
-**Continue with `Person` from the first example.**
+A scanner sends quantities as digits. Convert them during extraction for strict integer validation.
 
 ```python
-from pydantic import TypeAdapter
+from typing import Annotated
+from pydantic import BaseModel, TypeAdapter
+from stringent import Format
 
-StrictPerson = Annotated[Person, Format("{name} | {age:d}")]
-assert TypeAdapter(StrictPerson).validate_python("Ada | 31", strict=True).age == 31
+
+class OrderLine(BaseModel):
+    sku: str
+    quantity: int
+
+
+StrictOrderLine = Annotated[OrderLine, Format("{sku} | {quantity:d}")]
+assert TypeAdapter(StrictOrderLine).validate_python("MUG-BLU | 12", strict=True).quantity == 12
 ```
 
-With `strict=True` a plain `{age}` yields a string that fails integer validation. The `:d` specifier supplies an integer before validation. Strictness and validator context propagate through nested models.
+With `strict=True` a plain `{quantity}` yields a string that fails integer validation. The `:d` specifier supplies an integer before validation. Strictness and validator context propagate through nested models.
 
 ## Next steps
 

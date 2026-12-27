@@ -4,13 +4,13 @@ import sys
 import tomllib
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import pytest
 from markdown_it import MarkdownIt
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from scripts.check_links import DOCS, REPO, check, check_site, destinations
+from scripts.check_links import DOCS, REPO, Page, check, check_examples, check_site, destinations
 from scripts.examples import PAGES, ROOT, examples, run
 from scripts.reference import render
 from stringent import (
@@ -102,6 +102,8 @@ def test_readme_published_links() -> None:
         DOCS + "user-guides/best-practices/",
         DOCS + "user-guides/quick-reference/",
         DOCS + "user-guides/troubleshooting/",
+        DOCS + "recipes/",
+        DOCS + "json-parsing/#validation-options",
         DOCS + "format-syntax/",
         DOCS + "chaining/",
         DOCS + "error-handling/#failure-matrix",
@@ -147,7 +149,7 @@ def test_generated_readme_anchors(tmp_path: Path) -> None:
 def test_readme_parser_table() -> None:
     """Exercise the rendered code cells, including the escaped chain operator."""
     page = ROOT / "README.md"
-    table = page.read_text().split("## Parser reference\n")[1].strip().split("\n\n", 1)[0]
+    table = page.read_text().split("## Common patterns\n")[1].strip().split("\n\n", 1)[0]
     expressions = [
         child.content
         for token in MarkdownIt().enable("table").parse(table)
@@ -159,14 +161,14 @@ def test_readme_parser_table() -> None:
         exec(block.code, namespace)
     exec("from stringent import Regex", namespace)
     checks = [
-        '.parse("Ada, 31") == {"name": "Ada", "age": "31"}',
-        '.parse("Ada, 31")["age"] == 31',
-        '.parse("Ada") == {"name": "Ada"}',
-        """.parse('{"name":"Ada"}') == {"name":"Ada"}""",
-        '.parse("id=42") == {"id":"42"}',
-        '.parse("Ada, 31")["name"] == "Ada"',
-        " == Annotated[Member, member_pattern]",
-        " == list[ParsedMember]",
+        '.parse("TEA-EARL, 6") == {"sku": "TEA-EARL", "quantity": "6"}',
+        '.parse("TEA-EARL, 6")["quantity"] == 6',
+        '.parse("TEA-EARL, 6") == {"sku": "TEA-EARL", "quantity": "6"}',
+        """.parse('{"sku":"TEA-EARL"}') == {"sku":"TEA-EARL"}""",
+        '.parse("PO-80421") == {"number":"80421"}',
+        '.parse("TEA-EARL, 6")["sku"] == "TEA-EARL"',
+        " == Annotated[OrderLine, pattern]",
+        " == list[ParsedOrderLine]",
     ]
     for expression, check_result in zip(expressions, checks, strict=True):
         exec(f"assert ({expression}){check_result}", namespace)
@@ -192,7 +194,7 @@ def test_public_signatures_use_constructor_inputs() -> None:
     reference = render()
     assert "Format(pattern: str)" in reference
     assert "## `Parser`" in reference
-    assert "Format(pattern: str)" in reference
+    assert "Json()" in reference
     assert "Regex(pattern: str)" in reference
     assert reference.count("### `_parse(self, value: str)") == 1
     assert reference.count("### `parse(self, value: str)") == 1
@@ -210,6 +212,8 @@ def test_docs_navigation_and_onboarding() -> None:
         for pages in sections.values()
         for item in pages
     ]
+    assert "user-guides/quick-reference.md" in sections["Reference"]
+    assert "recipes.md" in sections["Guides"]
     assert paths[:2] == ["index.md", "getting-started.md"]
     assert sorted(paths) == sorted(p.relative_to(ROOT / "docs").as_posix() for p in DOC_PAGES)
     for path in paths[:2]:
@@ -260,8 +264,8 @@ def test_format_syntax_reference() -> None:
     assert {"d", "n", "b", "o", "x", "f", "g", "e", "%", "w", "ti"} <= tested
 
     with pytest.raises(ParseMismatch):
-        Format("{name} | {age?:d}").parse("Ada")
-    assert Format("{name} | {age?}").parse("Ada") == {"name": "Ada"}
+        Format("{sku} | {quantity?:d}").parse("MUG-BLU")
+    assert Format("{sku} | {quantity?}").parse("MUG-BLU") == {"sku": "MUG-BLU"}
 
 
 def test_release_installation_and_interface_guidance() -> None:
@@ -270,7 +274,7 @@ def test_release_installation_and_interface_guidance() -> None:
         assert "\npython -m pip install stringent\n" in text
         assert "git+" not in text and "preview" not in text.lower()
         if path != "docs/index.md":
-            assert "## Choose an interface" in text
+            assert "## Reuse the same type" in text
             assert "model_validate_json" in text and "TypeAdapter" in text
     assert "## 0.4.0 — Unreleased" not in (ROOT / "CHANGELOG.md").read_text()
 
@@ -320,9 +324,9 @@ def test_documented_failure_matrix(
 
 
 def test_documented_delimiter_pitfalls() -> None:
-    assert Format("{name}, {age?}").parse("Ada,31") == {"name": "Ada,31"}
-    for value in ("Ada,31", "Ada, 31"):
-        assert Format("{name},{age?}").parse(value) == {"name": "Ada", "age": "31"}
+    assert Format("{sku}, {quantity?}").parse("MUG-BLU,12") == {"sku": "MUG-BLU,12"}
+    for value in ("MUG-BLU,12", "MUG-BLU, 12"):
+        assert Format("{sku},{quantity?}").parse(value) == {"sku": "MUG-BLU", "quantity": "12"}
     assert Format("{name}, {age}").parse('"Doe, Jane", 31')["name"] != "Doe, Jane"
 
 
@@ -331,7 +335,7 @@ def test_documented_http_and_example_outputs() -> None:
         assert any(block.expected for block in examples(ROOT / f"docs/{name}.md"))
     outputs = [block.expected for block in examples(ROOT / "docs/fastapi-integration.md")]
     assert any(output and output.startswith("200 ") for output in outputs)
-    assert "422 ['body', 'members', 0, 'age'] int_parsing\n" in outputs
+    assert "422 ['body', 'lines', 1, 'quantity'] greater_than\n" in outputs
 
 
 @pytest.mark.parametrize("page", PAGES, ids=[str(p.relative_to(ROOT)) for p in PAGES])
@@ -387,7 +391,7 @@ def test_json_guidance_and_package_positioning() -> None:
     for relative in ("README.md", "docs/index.md", "ROADMAP.md"):
         assert "String pattern parsing for Pydantic." in (ROOT / relative).read_text()
     readme = (ROOT / "README.md").read_text()
-    assert readme.index("Format(first)") < readme.index("Json()")
+    assert readme.index("Order.model_validate") < readme.index("Json()")
     assert DOCS + "json-parsing/" in destinations(readme)
     code = "\n".join(block.code for block in examples(ROOT / "docs/json-parsing.md"))
     for expression in ("model_validate_json(", "pydantic.Json[", "Json() | Format(", "strict=True"):
@@ -429,3 +433,146 @@ def test_documented_output_needs_a_plain_fence(tmp_path: Path, invalid: str) -> 
     page.write_text(f"~~~python\nprint(1)\n~~~\n\n**Output:**\n\n{invalid}")
     with pytest.raises(AssertionError, match=r"output\.md:1: expected"):
         run(page)
+
+
+def test_rendered_examples_preserve_visible_code(tmp_path: Path) -> None:
+    source = tmp_path / "example.md"
+    source.write_text("```python\nprint(1 | 2)\n```\n\n**Output:**\n```\n3\n```")
+    html = "<pre><code>print(1 <span>&#124;</span> 2)\n</code></pre><pre><code>3</code></pre>"
+    check_examples(source, Page(html))
+    for changed in (html.replace("&#124;", ""), html.replace(">3<", ">4<")):
+        with pytest.raises(ValueError, match="Rendered example"):
+            check_examples(source, Page(changed))
+    with pytest.raises(ValueError, match="Escaped parser operator"):
+        check_examples(source, Page(html + r"<td><code>Json() \| Format(pattern)</code></td>"))
+
+
+def test_recipes_are_independent_and_show_failures() -> None:
+    page = ROOT / "docs/recipes.md"
+    blocks = examples(page)
+    assert len(blocks) == 6
+    assert all(b.expected and "except ValidationError" in b.code for b in blocks)
+    assert len(run(page, standalone=True)) == len(blocks)
+
+
+@pytest.mark.parametrize(
+    "guide", ["basic-usage", "json-parsing", "error-handling", "advanced-patterns"]
+)
+def test_guide_examples_are_copyable(guide: str) -> None:
+    blocks = examples(ROOT / f"docs/{guide}.md")
+    assert blocks and all(not b.continuation for b in blocks)
+
+
+def test_reference_matches_public_symbols_and_rejects_scalar_target() -> None:
+    import stringent
+
+    reference = (ROOT / "docs/api-reference.md").read_text()
+    for name in stringent.__all__:
+        assert f"`{name}`" in reference
+    assert "Invalid scalar target" in reference
+    with pytest.raises(stringent.ParseConfigError):
+        TypeAdapter(Annotated[int, Format("value={value}")])
+
+
+def test_rendered_examples_preserve_order_and_multiplicity(tmp_path: Path) -> None:
+    source = tmp_path / "pairs.md"
+    source.write_text(
+        "\n\n".join(f"```python\nprint({n})\n```\n\n**Output:**\n```\n{n}\n```" for n in (1, 2, 1))
+    )
+
+    def render_blocks(*blocks: str) -> Page:
+        return Page("<code>1</code>" + "".join(f"<pre><code>{b}</code></pre>" for b in blocks))
+
+    first = ("print(1)", "1")
+    second = ("print(2)", "2")
+    check_examples(source, render_blocks(*first, *second, *first))
+    for changed in (
+        render_blocks("print(1)", "2", "print(2)", "1", *first),
+        render_blocks(*second, *first, *first),
+        render_blocks(*first, *second),
+        render_blocks(*first, *second, "print(1)"),
+        render_blocks(*first, *second, *first, *first),
+    ):
+        with pytest.raises(ValueError, match="Rendered example"):
+            check_examples(source, changed)
+
+
+def documented_model(path: str, name: str) -> dict[str, Any]:
+    """Run the standalone example defining this model, including its actual adapter."""
+    (block,) = (b for b in examples(ROOT / path) if f"class {name}(" in b.code)
+    namespace: dict[str, Any] = {"__name__": "__main__"}
+    exec(block.code, namespace)
+    return namespace
+
+
+def test_cart_fallback_rejects_invalid_json_and_quantities() -> None:
+    cart = documented_model("docs/json-parsing.md", "CartLine")["adapter"]
+    assert cart.validate_python("FILTER-02").quantity == 1
+    for text in ('{"sku":"MUG-BLU","quantity":', "[]", "{}", "null", "   "):
+        with pytest.raises(ValidationError) as error:
+            cart.validate_python(text)
+        assert error.value.errors()[0]["loc"] == ("sku",)
+    for quantity in (0, -1):
+        with pytest.raises(ValidationError) as error:
+            cart.validate_python(f'{{"sku":"MUG-BLU","quantity":{quantity}}}')
+        assert error.value.errors()[0]["loc"] == ("quantity",)
+
+
+@pytest.mark.parametrize("path", ["README.md", "docs/fastapi-integration.md"])
+def test_order_examples_reject_blank_product_codes(path: str) -> None:
+    order = documented_model(path, "OrderLine")["Order"]
+    for sku in ("", "    "):
+        with pytest.raises(ValidationError) as error:
+            order.model_validate({"lines": [{"sku": sku, "quantity": 1}]})
+        assert error.value.errors()[0]["loc"] == ("lines", 0, "sku")
+
+
+def test_cache_recipe_requires_host() -> None:
+    servers = documented_model("docs/recipes.md", "CacheEndpoint")["servers"]
+    for endpoint in (":6379", "  :6379", {"host": "  ", "port": 6379}):
+        with pytest.raises(ValidationError) as error:
+            servers.validate_python(endpoint)
+        assert error.value.errors()[0]["loc"] == ("host",)
+
+
+def test_stock_example_distinguishes_uncounted_empty_and_invalid_stock() -> None:
+    counts = documented_model("docs/user-guides/quick-reference.md", "StockCount")["adapter"]
+    assert counts.validate_python("MUG-BLU").quantity is None
+    assert counts.validate_python("MUG-BLU,0").quantity == 0
+    with pytest.raises(ValidationError) as error:
+        counts.validate_python("MUG-BLU,-1")
+    assert error.value.errors()[0]["loc"] == ("quantity",)
+
+
+def test_default_and_nullable_fields_change_json_override_scope() -> None:
+    class Required(BaseModel):
+        sku: str
+        quantity: int
+
+    class Defaulted(BaseModel):
+        sku: str
+        quantity: int = 1
+
+    class Nullable(BaseModel):
+        sku: str
+        quantity: int | None
+
+    class OptionalCount(BaseModel):
+        sku: str
+        quantity: int | None = None
+
+    pattern = Format("{sku}|{quantity}|{note}")
+    text = '"MUG-BLU|12|recount"'
+    structured = '{"sku":"MUG-BLU","quantity":12,"note":"recount"}'
+    model: Any
+    for model in (Required, Defaulted, Nullable, OptionalCount):
+        adapter: TypeAdapter[Any] = TypeAdapter(Annotated[model, pattern])
+        with pytest.raises(ValidationError) as error:
+            adapter.validate_json(structured, extra="forbid")
+        assert error.value.errors()[0]["loc"] == ("note",)
+        if model is Required:
+            with pytest.raises(ValidationError) as error:
+                adapter.validate_json(text, extra="forbid")
+            assert error.value.errors()[0]["type"] == "extra_forbidden"
+        else:
+            assert adapter.validate_json(text, extra="forbid") == model(sku="MUG-BLU", quantity=12)

@@ -13,7 +13,7 @@ assert Format("{code}:{code}").parse("abc:abc") == {"code": "abc"}
 assert Format("{}={value}").parse("city=Lima") == {"value": "Lima"}
 ```
 
-Stringent trims outer input whitespace and text captures, including text inside bracketed dictionary paths. Spaces in a separator matter. For example, `{name} | {age}` expects spaces around the bar. Double literal braces as `{{` and `}}`. Repeating a name requires matching text. An unnamed capture consumes input without adding a key.
+Stringent trims outer input whitespace and text captures, including text inside bracketed dictionary paths. Spaces in a separator matter. For example, `{sku} | {quantity}` expects spaces around the bar. Double literal braces as `{{` and `}}`. Repeating a name requires matching text. An unnamed capture consumes input without adding a key.
 
 ## Delimiters inside values
 
@@ -50,54 +50,54 @@ Stringent delegates specifiers to [formatparse](https://github.com/eddiethedean/
 
 Write `{name?}` to omit a missing or blank field. Give the model a default such as `unit: str | None = None` if validation should accept the omitted key.
 
-Use the same optionality every time you repeat a name. For example, `Format("{code}|{code?}")` raises `PatternSyntaxError` because `code` cannot be both required and optional. Stringent checks the field names that formatparse produces, including alternate spellings such as `{code!s}`. A required text capture keeps an empty string. For example, `Format("{name} | {age?}").parse(" | 42")` returns `{"name": "", "age": "42"}`. An invalid age still reaches Pydantic for validation.
+Use the same optionality every time you repeat a name. For example, `Format("{code}|{code?}")` raises `PatternSyntaxError` because `code` cannot be both required and optional. Stringent checks the field names that formatparse produces, including alternate spellings such as `{code!s}`. A required text capture keeps an empty string. For example, `Format("{sku} | {quantity?}").parse(" | 42")` returns `{"sku": "", "quantity": "42"}`. An invalid quantity still reaches Pydantic for validation.
 
-A field cannot hold both a value and a nested dictionary. For example, `Format("{person}|{person[age]:d}")` raises `PatternSyntaxError`. Give each value its own path, as in `{person[name]}|{person[age]:d}`.
+A field cannot hold both a value and a nested dictionary. For example, `Format("{line}|{line[quantity]:d}")` raises `PatternSyntaxError`. Give each value its own path, as in `{line[sku]}|{line[quantity]:d}`.
 
-Nested format specifications such as `{person:{age:d}}` cannot share a pattern with optional placeholders. Use separate alternatives or bracketed paths such as `{person[age]:d}|{tag?}`.
+Nested format specifications such as `{line:{quantity:d}}` cannot share a pattern with optional placeholders. Use separate alternatives or bracketed paths such as `{line[quantity]:d}|{tag?}`.
 
 ```python
 from stringent import Format
 
 address = Format("{street}, {unit?}, {city}")
-assert address.parse("Main St, London") == {"street": "Main St", "city": "London"}
-assert address.parse("Main St, 4, London")["unit"] == "4"
-assert address.parse("Main St, , London") == {"street": "Main St", "city": "London"}
+assert address.parse("27 King Street, Leeds") == {"street": "27 King Street", "city": "Leeds"}
+assert address.parse("27 King Street, 4, Leeds")["unit"] == "4"
+assert address.parse("27 King Street, , Leeds") == {"street": "27 King Street", "city": "Leeds"}
 ```
 
 Each shorter layout uses its own separators. For example, `Format("{name} | {title?} / {city?}").parse("Ada | ")` returns `{"name": "Ada"}` because the city is absent and the title is blank.
 
 When the only placeholder is optional, the remaining literal still has to match. For example, `Format("{title?} Smith")` accepts both `"Dr Smith"` and `"Smith"`, and rejects `"Jones"`.
 
-**Watch for silent fallback.** A missing space can change which fields you receive. If the separator fails to match, the shorter layout can consume the entire record. A model with a default age could accept that record without reporting an error.
+**Watch for silent fallback.** A warehouse import uses a blank quantity for shelves awaiting a stock count. A missing space can change which fields you receive. If the separator fails to match, the shorter layout can consume the entire record. A model with a default quantity could accept that record without reporting an error.
 
 ```python
 from stringent import Format
 
-spaced = Format("{name}, {age?}")
-flexible = Format("{name},{age?}")
-print(spaced.parse("Ada,31"))
-print(flexible.parse("Ada,31")["age"])
-assert flexible.parse("Ada, 31") == flexible.parse("Ada,31")
+spaced = Format("{sku}, {quantity?}")
+flexible = Format("{sku},{quantity?}")
+print(spaced.parse("MUG-BLU,12"))
+print(flexible.parse("MUG-BLU,12")["quantity"])
+assert flexible.parse("MUG-BLU, 12") == flexible.parse("MUG-BLU,12")
 ```
 
 **Output:**
 ```
-{'name': 'Ada,31'}
-31
+{'sku': 'MUG-BLU,12'}
+12
 ```
 
-Only plain `{name?}` placeholders enable optional matching. `{age?:d}` cannot omit the number. For a typed optional value, try the typed layout first and an explicit shorter layout second.
+Only plain `{quantity?}` placeholders enable optional matching. `{quantity?:d}` cannot omit the number. For a typed optional value, try the typed layout first and an explicit shorter layout second.
 
 ```python
 from stringent import Format
 
-person = Format("{name} | {age:d}") | Format("{name}")
-assert person.parse("Ada | 31") == {"name": "Ada", "age": 31}
-assert person.parse("Ada") == {"name": "Ada"}
+count = Format("{sku} | {quantity:d}") | Format("{sku}")
+assert count.parse("MUG-BLU | 12") == {"sku": "MUG-BLU", "quantity": 12}
+assert count.parse("MUG-BLU") == {"sku": "MUG-BLU"}
 ```
 
-The broad second layout also accepts `"Ada | unknown"` as a name. To report an invalid age, use `{name} | {age?}` and let Pydantic validate the age.
+The broad second layout also accepts `"MUG-BLU | unknown"` as a SKU. To report an invalid quantity, use `{sku} | {quantity?}` and let Pydantic validate the quantity.
 
 ## Ambiguous layouts
 

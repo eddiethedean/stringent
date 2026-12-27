@@ -12,7 +12,7 @@ uv run --no-sync python -m scripts.check_links
 uv run --no-sync zensical serve
 ```
 
-Commit the generated `docs/signatures.md` with public API changes. CI verifies it using `python -m scripts.reference --check`. The [Read the Docs build](.readthedocs.yaml) uses the locked documentation group, sets the canonical URL for the build language and version, then publishes the generated HTML. Local builds use `/en/latest/`. The link checker validates the canonical URL of each generated page and checks internal links and fragments offline.
+Edit `scripts/api-reference.md` and run `python -m scripts.reference` to refresh the signatures in `docs/api-reference.md`. Commit both files. CI verifies it using `python -m scripts.reference --check`. The [Read the Docs build](.readthedocs.yaml) uses the locked documentation group, sets the canonical URL for the build language and version, then publishes the generated HTML. Local builds use `/en/latest/`. The link checker validates the canonical URL of each generated page and checks internal links and fragments offline.
 
 Keep the PyPI installation command consistent across the README, homepage and getting started guide. Run the documentation tests with the test group installed to exercise FastAPI requests.
 
@@ -22,7 +22,7 @@ The test suite uses markdown-it-py to discover Python fences in the README and e
 
 The Sybil 10.2 trial found the same examples. Its default Python runner treated the intentional syntax error in the regex guide as a failure. Keep the page runner for expected errors, output comparisons, fresh namespaces and the installed-wheel check.
 
-Use absolute HTTPS URLs for README links and badge images so they resolve on PyPI. The link checker verifies repository files locally and checks Read the Docs pages and anchors against the generated site. External services are not contacted.
+Use absolute HTTPS URLs for README links and badge images so they resolve on PyPI. The link checker verifies repository files locally and checks Read the Docs pages and anchors against the generated site. It also compares all rendered code blocks with their source fences in order, including repeated examples and their outputs, and checks for stray backslashes in parser chains. Inside Zensical tables, use `<code>a &#124; b</code>` for a literal pipe. External services are not contacted.
 
 Every Python block in the README should assert a result or include checked output. CI compares the installed wheel description with the README and runs its examples against the installed package.
 

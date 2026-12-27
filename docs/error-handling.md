@@ -29,32 +29,32 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from stringent import Format, Json
 
 
-class Record(BaseModel):
-    name: str
-    age: int
+class ShipmentLine(BaseModel):
+    sku: str
+    quantity: int
 
 
-ParsedRecord = Annotated[Record, Json() | Format("{name} | {age}")]
-record_adapter = TypeAdapter(ParsedRecord)
+ParsedShipmentLine = Annotated[ShipmentLine, Json() | Format("{sku} | {quantity}")]
+shipment_lines = TypeAdapter(ParsedShipmentLine)
 
-for text in ("unmatched", "Alice | invalid", "Bob | 30"):
+for text in ("--- end of export ---", "MUG-BLU | N/A", "TEA-EARL | 6"):
     try:
-        record = record_adapter.validate_python(text)
+        record = shipment_lines.validate_python(text)
     except ValidationError as exc:
         for issue in exc.errors():
             print(issue["loc"], issue["type"])
     else:
-        print(record.name, record.age)
+        print(record.sku, record.quantity)
 ```
 
 **Output:**
 ```
 () parse_mismatch
-('age',) int_parsing
-Bob 30
+('quantity',) int_parsing
+TEA-EARL 6
 ```
 
-The first string fails extraction. The second yields a dictionary, but Pydantic cannot convert the age to an integer. The third produces a validated model. For batches, keep the original row in the caller if you need to inspect or retry it.
+The export footer fails extraction. The second row matches the pattern, but Pydantic cannot convert `N/A` to an integer. The third row produces a validated shipment line. For batches, keep the original row in the caller if you need to inspect or retry it.
 
 ## Conversion failures
 
@@ -75,7 +75,7 @@ ParsedEvent = Annotated[Event, Format("{date:ti}") | Format("{date}")]
 event_adapter = TypeAdapter(ParsedEvent)
 
 try:
-    event_adapter.validate_python("2024-02-31")
+    event_adapter.validate_python("2025-02-29")
 except ValidationError as exc:
     assert exc.errors()[0]["type"] == "parse_conversion"
 else:
@@ -84,18 +84,27 @@ else:
 
 ## Strict mode and limits
 
-With `strict=True`, Pydantic requires an integer for `age`. A plain format capture gives it a string. A JSON number or a typed `{age:d}` capture supplies an integer.
-
-**Continue with `record_adapter` and `ValidationError` from Validation errors.**
+With `strict=True`, Pydantic requires an integer for `quantity`. A plain format capture gives it a string. A JSON number or a typed `{quantity:d}` capture supplies an integer.
 
 ```python
-assert record_adapter.validate_python('{"name":"Alice","age":30}', strict=True).age == 30
+from typing import Annotated
+from pydantic import BaseModel, TypeAdapter, ValidationError
+from stringent import Format, Json
+
+
+class Entry(BaseModel):
+    sku: str
+    quantity: int
+
+
+entries = TypeAdapter(Annotated[Entry, Json() | Format("{sku} | {quantity}")])
+assert entries.validate_python('{"sku":"MUG-BLU","quantity":12}', strict=True).quantity == 12
 try:
-    record_adapter.validate_python("Alice | 30", strict=True)
+    entries.validate_python("MUG-BLU | 12", strict=True)
 except ValidationError as exc:
     assert exc.errors()[0]["type"] == "int_type"
 else:
-    raise AssertionError("Expected strict validation to reject a string age")
+    raise AssertionError("Expected strict validation to reject a quantity supplied as text")
 ```
 
 `ParseLimitError` aborts extraction, including inside a union. Catch it separately if your application can handle excessive JSON nesting or an ambiguous optional layout. Configuration errors also propagate directly. See the [exception reference](api-reference.md#exceptions).

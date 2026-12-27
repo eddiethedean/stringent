@@ -19,6 +19,8 @@ assert user == User.model_validate_json('{"name":"Alice","age":30}')
 
 Use Pydantic's `model_validate_json` when the transport always provides a JSON document. Use `Json()` for strings that contain JSON objects, including strings embedded in an already decoded document.
 
+With `strict=True`, Pydantic accepts ISO date strings in JSON documents for fields typed as `date`. The corresponding Python dictionary requires a `date` object. This distinction applies to both `ParsableModel` and fields with `Annotated` parsers.
+
 ## Nested JSON strings
 
 **Continue with `User` and `user` from the first example.**

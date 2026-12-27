@@ -26,7 +26,7 @@ Subclass `Parser` and implement `_parse(self, value: str)` to support compositio
 
 `Annotated[T, pattern]` extracts strings into dictionaries before validating `T`. Use a target that accepts a dictionary, such as a Pydantic model or `dict[str, int]`. Structured inputs pass through. Validation schemas include a string alternative. Serialization schemas describe `T`.
 
-Stringent raises `ParseConfigError` when building a schema for a known scalar target such as `Annotated[int, Format("value={value}")]`. To parse a single number, put `Format("value={value}")` on a model with a `value: int` field. If a custom validator already accepts a dictionary, place its `BeforeValidator` metadata to the left of the parser so it receives the extracted fields.
+Stringent raises `ParseConfigError` when building a schema for a target that cannot accept a dictionary, including scalar aliases, literals and sequence types. One example is `Annotated[int, Format("value={value}")]`. To parse a single number, put `Format("value={value}")` on a model with a `value: int` field. If a custom validator already accepts a dictionary, place its `BeforeValidator` metadata to the left of the parser so it receives the extracted fields.
 
 `ParsableModel.parser` is an inherited `ClassVar[Parser | None]`. Set it to enable whole-model extraction. Existing Pydantic methods including `model_validate` and `model_validate_json` remain available.
 

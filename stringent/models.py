@@ -2,11 +2,11 @@
 
 from typing import Any, ClassVar
 
-from pydantic import BaseModel, GetJsonSchemaHandler, model_validator
+from pydantic import BaseModel, GetCoreSchemaHandler, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import core_schema
 
-from stringent._pydantic import input_schema, parse_input
+from stringent._pydantic import input_schema, parse_input, preserve_json
 from stringent.errors import ParseConfigError
 from stringent.parser import Parser
 
@@ -35,7 +35,27 @@ class ParsableModel(BaseModel):
         result = handler(schema)
         return result if cls.parser is None else input_schema(result, handler)
 
-    @model_validator(mode="before")
     @classmethod
-    def _extract(cls, data: Any) -> Any:
-        return parse_input(cls.parser, data)
+    def __get_pydantic_core_schema__(
+        cls, source: Any, handler: GetCoreSchemaHandler
+    ) -> core_schema.CoreSchema:
+        schema = handler(source)
+        if cls.parser is not None:
+            # Keep user model validators outside extraction, including before validators
+            # that inspect the raw input. Preserve the model itself and its reference.
+            node: Any = schema
+            while node["type"] in ("function-before", "function-after", "function-wrap", "model"):
+                if node["schema"]["type"] == "model-fields":
+                    fields = node["schema"]
+                    for field in fields["fields"].values():
+                        # Defaults and assignment belong to the native model-fields validator.
+                        target = field
+                        if target["schema"]["type"] == "default":
+                            target = target["schema"]
+                        target["schema"] = preserve_json(target["schema"])
+                    node["schema"] = core_schema.no_info_before_validator_function(
+                        lambda value: parse_input(cls.parser, value), fields
+                    )
+                    break
+                node = node["schema"]
+        return schema

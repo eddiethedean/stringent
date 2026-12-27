@@ -1,6 +1,9 @@
 """Pydantic field metadata, validation and schema generation."""
 
-from typing import Annotated, Any, assert_type
+import json
+from datetime import date, datetime
+from typing import Annotated, Any, Literal, assert_type
+from uuid import UUID
 
 import pytest
 from pydantic import (
@@ -8,11 +11,13 @@ from pydantic import (
     AliasPath,
     BaseModel,
     BeforeValidator,
+    ConfigDict,
     Field,
     TypeAdapter,
     ValidationError,
     field_validator,
 )
+from typing_extensions import TypeAliasType
 
 from stringent import Format, Json, ParsableModel, ParseConfigError
 from tests.sample_models import Item
@@ -175,3 +180,82 @@ def test_recursive_model_schema_exposes_text_only_on_input() -> None:
     output = Node.model_json_schema(mode="serialization")["$defs"]["Node"]
     assert output["type"] == "object"
     assert "anyOf" not in output
+
+
+Count = TypeAliasType("Count", int)
+Payload = TypeAliasType("Payload", dict[str, int])
+
+
+@pytest.mark.parametrize("target", [Count, Literal["active"], list[int], tuple[str], set[int]])
+def test_reject_incompatible_alias_literal_and_collection_targets(target: Any) -> None:
+    with pytest.raises(ParseConfigError, match="dictionary"):
+        TypeAdapter(Annotated[target, Format("{value}")])
+
+
+def test_mapping_alias_and_union_allow_parsed_input() -> None:
+    adapter: TypeAdapter[Payload | int] = TypeAdapter(Annotated[Payload | int, Format("{value}")])
+    assert adapter.validate_python("42") == {"value": 42}
+    assert adapter.validate_python(42) == 42
+
+
+class NativeEvent(BaseModel):
+    day: date
+    timestamp: datetime
+    uid: UUID
+
+
+class EventFields(ParsableModel):
+    day: date
+    timestamp: datetime
+    uid: UUID
+
+
+class ParsedEvent(EventFields):
+    parser = Json()
+    model_config = ConfigDict(validate_assignment=True)
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_json_validation_matches_native_model(strict: bool) -> None:
+    data = {
+        "day": "2024-01-02",
+        "timestamp": "2024-01-02T03:04:05Z",
+        "uid": "01234567-89ab-cdef-0123-456789abcdef",
+    }
+    raw = json.dumps(data)
+    expected = NativeEvent.model_validate_json(raw, strict=strict).model_dump()
+    assert ParsedEvent.model_validate_json(raw, strict=strict).model_dump() == expected
+    for adapter in (
+        TypeAdapter(list[EventFields]),
+        TypeAdapter(list[ParsedEvent]),
+        TypeAdapter(list[Annotated[NativeEvent, Json()]]),
+    ):
+        assert adapter.validate_json(json.dumps([data]), strict=strict)[0].model_dump() == expected
+        if strict:
+            with pytest.raises(ValidationError):
+                adapter.validate_python([data], strict=True)
+        invalid = json.dumps([{**data, "day": "invalid"}])
+        with pytest.raises(ValidationError) as native:
+            TypeAdapter(list[NativeEvent]).validate_json(invalid, strict=strict)
+        with pytest.raises(ValidationError) as parsed:
+            adapter.validate_json(invalid, strict=strict)
+        assert parsed.value.errors() == native.value.errors()
+
+    event = ParsedEvent.model_validate_json(json.dumps(raw))
+    event.day = date(2024, 2, 3)
+    assert event.day == date(2024, 2, 3)
+    with pytest.raises(ValidationError):
+        event.day = "invalid"  # type: ignore[assignment]
+
+
+def test_json_string_preserves_native_unconstrained_captures() -> None:
+    class Entry(ParsableModel):
+        parser = Format("{timestamp:ti}")
+        timestamp: Any
+
+    raw = '"2024-01-01"'
+    adapter = TypeAdapter(Annotated[dict[str, Any], Format("{timestamp:ti}")])
+    assert Entry.model_validate_json(raw).timestamp == datetime(2024, 1, 1)
+    assert adapter.validate_json(raw)["timestamp"] == datetime(2024, 1, 1)
+    field = Entry.model_json_schema()["anyOf"][0]["properties"]["timestamp"]
+    assert "contentMediaType" not in field

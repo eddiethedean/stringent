@@ -1,5 +1,7 @@
 """Format extraction using compiled patterns and optional layouts."""
 
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -7,8 +9,24 @@ import formatparse
 
 from stringent._cache import compile_format, compile_variation
 from stringent._optional import split_pattern, strip_input, suffix_pattern, variations
-from stringent.errors import ParseConversionError, ParseMismatch
+from stringent.errors import ParseConversionError, ParseMismatch, PatternSyntaxError
 from stringent.parser import Parser
+
+
+def _check_captures(compiled: formatparse.FormatParser, optional: Counter[str]) -> None:
+    """Check output keys using the backend's interpretation of each field."""
+    names = Counter(field["name"] for field in compiled.field_constraints if field["name"])
+    for name, count in optional.items():
+        if names[name] != count:
+            raise PatternSyntaxError(f"Field {name!r} cannot be both required and optional")
+    for name in names:
+        if not name or "[" not in name:
+            continue
+        if not re.fullmatch(r"[^\[\]]+(?:\[[^\[\]]+\])+", name):
+            raise PatternSyntaxError(f"Invalid bracketed field {name!r}")
+        for index, char in enumerate(name):
+            if char == "[" and name[:index] in names:
+                raise PatternSyntaxError(f"Field {name[:index]!r} conflicts with {name!r}")
 
 
 def _possible_suffix(pattern: str, text: str) -> bool:
@@ -32,7 +50,9 @@ class Format(Parser):
 
     def __post_init__(self) -> None:
         normalized, optional = split_pattern(self.pattern)
-        object.__setattr__(self, "_compiled", compile_format(normalized))
+        compiled = compile_format(normalized)
+        _check_captures(compiled, optional)
+        object.__setattr__(self, "_compiled", compiled)
         object.__setattr__(self, "_optional", frozenset(optional))
 
     def _parse(self, value: str) -> dict[str, Any]:

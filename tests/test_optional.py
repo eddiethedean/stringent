@@ -254,3 +254,26 @@ def test_optional_blank_present_and_absent(name: str, title: str, city: str) -> 
     assert parser.parse(f"{name}|{city}") == required
     optional = {"title": title.strip()} if title.strip() else {}
     assert parser.parse(f"{name}|{title}|{city}") == {**required, **optional}
+
+
+@pytest.mark.parametrize("required", ["{code!s}", "{code!r}", "{code }"])
+def test_backend_names_cannot_bypass_optionality_checks(required: str) -> None:
+    assert Format(required).parse("") == {"code": ""}
+    for pattern in (required + "|{code?}", "{code?}|" + required):
+        with pytest.raises(PatternSyntaxError, match="code"):
+            Format(pattern)
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ["{person:{age:d}}|{tag?}", "{tag?}|{person:{age:d}}", "{person:{age?}}"],
+)
+def test_nested_specs_with_optional_fields_fail_at_definition(pattern: str) -> None:
+    with pytest.raises(PatternSyntaxError, match="Nested"):
+        Format(pattern)
+
+
+def test_optional_captures_inside_escaped_braces() -> None:
+    parser = Format("{{{name?}}}")
+    assert parser.parse("{Ada}") == {"name": "Ada"}
+    assert parser.parse("{}") == {}

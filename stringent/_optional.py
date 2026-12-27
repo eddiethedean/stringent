@@ -9,31 +9,27 @@ from functools import lru_cache
 from stringent.errors import ParseLimitError, PatternSyntaxError
 
 # Skip escaped braces and retain the full field syntax, including format specs.
-_TOKEN = re.compile(r"\{\{|\}\}|(\{[^{}]*\})")
+_TOKEN = re.compile(r"\{\{|\}\}|(\{[^{}]*\})|([{}])")
 _OPTIONAL = re.compile(r"\{(\w+)\?\}")
 _Layout = tuple[tuple[str, str, bool], ...]
 
 
-def split_pattern(pattern: str) -> tuple[str, set[str]]:
-    """Normalize optional placeholders without changing escaped literals."""
+def split_pattern(pattern: str) -> tuple[str, Counter[str]]:
+    """Normalize plain optional captures and count each occurrence."""
+    names: Counter[str] = Counter()
     if "?}" not in pattern:
-        return pattern, set()
-    names: set[str] = set()
-    required: set[str] = set()
+        return pattern, names
 
     def normalize(token: re.Match[str]) -> str:
+        if token[2]:
+            raise PatternSyntaxError("Nested format specifications cannot use optional fields")
         match = _OPTIONAL.fullmatch(token[0])
         if not match:
-            if token[1]:  # Ignore escaped braces.
-                required.add(token[0][1:-1].partition(":")[0].removesuffix("?"))
             return token[0]
-        names.add(match[1])
+        names[match[1]] += 1
         return "{" + match[1] + "}"
 
-    normalized = _TOKEN.sub(normalize, pattern)
-    if conflicts := names & required:
-        raise PatternSyntaxError(f"Field {min(conflicts)!r} cannot be both required and optional")
-    return normalized, names
+    return _TOKEN.sub(normalize, pattern), names
 
 
 def strip_input(pattern: str, value: str) -> str:

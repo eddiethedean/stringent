@@ -50,7 +50,11 @@ Stringent delegates specifiers to [formatparse](https://github.com/eddiethedean/
 
 Write `{name?}` to omit a missing or blank field. Give the model a default such as `unit: str | None = None` if validation should accept the omitted key.
 
-Use the same optionality every time you repeat a name. For example, `Format("{code}|{code?}")` raises `PatternSyntaxError` because `code` cannot be both required and optional. A required text capture keeps an empty string.
+Use the same optionality every time you repeat a name. For example, `Format("{code}|{code?}")` raises `PatternSyntaxError` because `code` cannot be both required and optional. Stringent checks the field names that formatparse produces, including alternate spellings such as `{code!s}`. A required text capture keeps an empty string.
+
+A field cannot hold both a value and a nested dictionary. For example, `Format("{person}|{person[age]:d}")` raises `PatternSyntaxError`. Give each value its own path, as in `{person[name]}|{person[age]:d}`.
+
+Nested format specifications such as `{person:{age:d}}` cannot share a pattern with optional placeholders. Use separate alternatives or bracketed paths such as `{person[age]:d}|{tag?}`.
 
 ```python
 from stringent import Format

@@ -2,7 +2,7 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from stringent import Format, Json, ParseConversionError, ParseMismatch
+from stringent import Format, Json, ParseConversionError, ParseMismatch, PatternSyntaxError
 from tests.strategies import field_text, padding
 
 
@@ -50,3 +50,28 @@ def test_parse_pattern_or_with_invalid_type() -> None:
 def test_embedded_null_stops_fallback() -> None:
     with pytest.raises(ParseConversionError):
         (Format("{value}") | Json()).parse("a\x00b")
+
+
+@pytest.mark.parametrize(
+    ("leaf", "child"),
+    [
+        ("{person}", "{person[age]:d}"),
+        ("{person?}", "{person[age]}"),
+        ("{person[address]}", "{person[address][city]}"),
+        ("{person}", "{person[address][city]}"),
+    ],
+)
+def test_conflicting_dictionary_paths_are_rejected(leaf: str, child: str) -> None:
+    for pattern in (leaf + "|" + child, child + "|" + leaf):
+        with pytest.raises(PatternSyntaxError, match="person"):
+            Format(pattern)
+
+
+def test_disjoint_capture_paths_remain_distinct() -> None:
+    parser = Format("{person.name}|{person[name]}|{person[age]:d}")
+    assert parser.parse("Alias|Ada|42") == {
+        "person.name": "Alias",
+        "person": {"name": "Ada", "age": 42},
+    }
+    with pytest.raises(PatternSyntaxError):
+        Format("{person[]}")

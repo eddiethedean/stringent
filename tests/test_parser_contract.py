@@ -1,9 +1,7 @@
-"""Contract checks shared by standalone parsers, chains and Pydantic."""
-
 from typing import Annotated, Any
 
 import pytest
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from stringent import (
     Format,
@@ -38,8 +36,9 @@ def test_parse_contract(parser: Parser, text: str) -> None:
     assert parser.parse(text) == {"name": "Ada"}
     with pytest.raises(ParseMismatch):
         parser.parse("unmatched")
-    with pytest.raises(TypeError, match="Expected string"):
-        parser.parse(42)  # type: ignore[arg-type]
+    for invalid in (None, 42, {"name": "Ada"}):
+        with pytest.raises(TypeError, match="Expected string"):
+            parser.parse(invalid)  # type: ignore[arg-type]
 
 
 def test_syntax_errors_are_configuration_errors() -> None:
@@ -88,14 +87,58 @@ def test_configuration_errors_abort_all_fallback(parser: Parser, error: type[Exc
         TypeAdapter(Record | str).validate_python("Ada")
 
 
-def test_recursive_model_schema_exposes_text_only_on_input() -> None:
-    class Node(ParsableModel):
-        parser = Json()
-        name: str
-        child: "Node | None" = None
+def test_custom_parser_requires_one_shared_base() -> None:
+    class Unrelated:
+        def parse(self, value: str) -> dict[str, str]:
+            return {"name": value}
 
-    schema = Node.model_json_schema()["$defs"]["Node"]
-    assert {branch["type"] for branch in schema["anyOf"]} == {"object", "string"}
-    output = Node.model_json_schema(mode="serialization")["$defs"]["Node"]
-    assert output["type"] == "object"
-    assert "anyOf" not in output
+    with pytest.raises(ParseConfigError, match="Parser instance"):
+
+        class InvalidParser(ParsableModel):
+            parser = Unrelated()  # type: ignore[assignment]
+
+    with pytest.raises(TypeError):
+        Json() | Unrelated()  # type: ignore[operator]
+
+
+def test_custom_parser_is_interchangeable_across_boundaries() -> None:
+    tagged = Tagged()
+
+    class Contact(ParsableModel):
+        parser = tagged
+        name: str
+
+    field = TypeAdapter(Annotated[dict[str, str], tagged])
+    assert Contact.model_validate("@Ada").name == "Ada"
+    assert Contact.try_validate("@Ada").unwrap().name == "Ada"
+    assert (tagged | Format("user={name}")).parse("user=Ada") == tagged.parse("@Ada")
+    assert (Json() | tagged).parse("@Ada") == tagged.parse("@Ada")
+    assert field.validate_python("@Ada") == {"name": "Ada"}
+    with pytest.raises(ValidationError) as exc:
+        field.validate_python("Ada")
+    assert exc.value.errors()[0]["type"] == "parse_mismatch"
+
+
+def test_noncallable_hook_fails_at_definition() -> None:
+    with pytest.raises(ParseConfigError, match="_parse must be callable"):
+
+        class Broken(Parser):
+            _parse = None  # type: ignore[assignment]
+
+
+def test_parser_cannot_override_public_entry_point() -> None:
+    with pytest.raises(ParseConfigError, match="Implement _parse"):
+
+        class Override(Parser):
+            def parse(self, value: str) -> dict[str, Any]:  # type: ignore[misc]
+                return {}
+
+
+def test_virtual_parser_registration_is_rejected() -> None:
+    class External:
+        def parse(self, value: str) -> dict[str, str]:
+            return {"name": value}
+
+    with pytest.raises(TypeError, match="virtual subclasses"):
+        Parser.register(External)
+    assert not isinstance(External(), Parser)

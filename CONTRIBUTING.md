@@ -15,7 +15,17 @@ The `test`, `lint`, `benchmark` and `docs` groups can also be installed separate
 
 ## Continuous integration
 
-The [CI workflow](.github/workflows/ci.yml) tests Python 3.11–3.14 on Linux and 3.14 on Windows. To include macOS, select **Also test Python 3.14 on macOS** when running CI manually or use `gh workflow run ci.yml -f macos=true`. The package build runs independently of macOS runner availability. The Linux 3.11 job requires 95% statement coverage. Reproduce it with `uv run --no-sync pytest tests --cov=stringent --cov-report=term-missing --cov-fail-under=95`. Separate jobs check minimum dependencies, code quality, benchmarks and documentation before building and testing the distributions.
+The [CI workflow](.github/workflows/ci.yml) tests Python 3.11–3.14 on Linux and 3.14 on Windows. To include macOS, select **Also test Python 3.14 on macOS** when running CI manually or use `gh workflow run ci.yml -f macos=true`. The package build runs independently of macOS runner availability. Separate jobs check minimum dependencies, code quality, benchmarks and documentation before building and testing the distributions.
+
+The Linux 3.11 job requires at least 95% statement coverage and 95% branch coverage independently. Run the same coverage and mutation checks locally with the test group installed.
+
+```bash
+uv run --no-sync pytest tests --cov=stringent --cov-branch --cov-report=xml --cov-report=term-missing --cov-fail-under=95
+uv run --no-sync python -m scripts.check_coverage
+uv run --no-sync python -m scripts.check_mutations
+```
+
+The mutation check runs focused tests on an unchanged temporary copy, then introduces one known regression at a time. Each regression must make its target test fail. When refactoring a targeted line, update the corresponding source fragment and test selector in [the mutation checks](scripts/check_mutations.py).
 
 Run `actionlint` from the repository root after workflow edits. Pin external actions to full commit hashes and keep their release tags in comments for Dependabot. The release workflow calls the same CI workflow and publishes the distributions it tested.
 

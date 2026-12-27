@@ -1,10 +1,22 @@
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import pytest
-from pydantic import EmailStr
+from hypothesis import given
+from hypothesis import strategies as st
+from pydantic import BaseModel, EmailStr, ValidationError
 
-from stringent import Format, Json, ParsableModel, Parser
+from stringent import (
+    Format,
+    Json,
+    ParsableModel,
+    ParseConfigError,
+    ParseConversionError,
+    ParseLimitError,
+    Parser,
+    PatternSyntaxError,
+)
 from tests.sample_models import Info
+from tests.strategies import field_text
 
 
 def test_parse_pattern_chaining() -> None:
@@ -56,19 +68,6 @@ def test_chaining_rejects_non_parsers() -> None:
         "bad" | parser  # type: ignore[operator]
 
 
-def test_chained_pattern_type_error() -> None:
-    """Test that a composed parser raises TypeError for non-string values."""
-    pattern1 = Format("{name} | {age}")
-    pattern2 = Format("{name} {age}")
-    chained = pattern1 | pattern2
-
-    with pytest.raises(TypeError, match="Expected string"):
-        chained.parse(None)  # type: ignore[arg-type]
-
-    with pytest.raises(TypeError, match="Expected string"):
-        chained.parse(123)  # type: ignore[arg-type]
-
-
 def test_composing_chains_preserves_order() -> None:
     first = Format("x={x}")
     second = Format("y={y}")
@@ -84,7 +83,6 @@ def test_composing_chains_preserves_order() -> None:
 
 def test_json_parsable_model_with_chained_parse_json() -> None:
     """Test that ParsableModel works with chained patterns including Json()."""
-    from pydantic import BaseModel
 
     class Info(BaseModel):
         name: str
@@ -113,3 +111,43 @@ def test_json_parsable_model_with_chained_parse_json() -> None:
     assert user2.info.name == "Bob"
     assert user2.info.age == 25
     assert user2.info.city == "Chicago"
+
+
+@pytest.mark.parametrize(
+    "error", [ValueError, ParseLimitError, ParseConfigError, PatternSyntaxError]
+)
+def test_only_mismatches_advance_a_chain(error: type[Exception]) -> None:
+    class Custom(Parser):
+        def _parse(self, value: str) -> dict[str, Any]:
+            raise error("stop")
+
+    with pytest.raises(error, match="stop"):
+        (Custom() | Format("{name}")).parse("test")
+
+
+def test_backend_conversion_errors_stop_fallback() -> None:
+    class Event(ParsableModel):
+        parser = Format("{date:ti}") | Format("{date}")
+        date: Any
+
+    with pytest.raises(ValidationError):
+        Event.model_validate("2024-02-31")
+    with pytest.raises(ParseConversionError):
+        (Format("{date:ti}") | Format("{date}")).parse("2024-02-31")
+    assert Event.try_validate("2024-02-31").errors[0].type == "parse_conversion"
+
+
+@given(field_text, st.integers(), field_text)
+def test_disjoint_chains_preserve_results(name: str, age: int, city: str) -> None:
+    first, second, third = (Format(prefix + "{name}|{age}|{city}") for prefix in ("A:", "B:", "C:"))
+    left, right = (first | second) | third, first | (second | third)
+    assert left == right
+    expected = {"name": name.strip(), "age": str(age), "city": city.strip()}
+    for prefix in ("A:", "B:", "C:"):
+        text = f"{prefix}{name}|{age}|{city}"
+        assert (
+            left.parse(text)
+            == right.parse(text)
+            == (third | second | first).parse(text)
+            == expected
+        )

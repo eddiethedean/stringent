@@ -1,9 +1,12 @@
-from typing import Annotated
+import json
+from typing import Annotated, Any
 
 import pytest
-from pydantic import EmailStr, ValidationError
+from hypothesis import example, given
+from hypothesis import strategies as st
+from pydantic import EmailStr, TypeAdapter, ValidationError
 
-from stringent import Format, Json, ParsableModel
+from stringent import Format, Json, ParsableModel, ParseMismatch, Regex
 from tests.sample_models import Info
 
 
@@ -14,19 +17,18 @@ def test_json_pattern_standalone() -> None:
     assert result == {"name": "Alice", "age": 30, "city": "NYC"}
 
 
-def test_parsable_model_parse_json() -> None:
-    """Test that ParsableModel.model_validate_json() works with JSON strings."""
+class PlainRecord(ParsableModel):
+    id: int
+    name: str
+    age: int
 
-    class SimpleRecord(ParsableModel):
-        id: int
-        name: str
-        age: int
 
-    json_str = '{"id": 1, "name": "Alice", "age": 30}'
-    record = SimpleRecord.model_validate_json(json_str)
-    assert record.id == 1
-    assert record.name == "Alice"
-    assert record.age == 30
+def test_model_validate_json_without_a_parser() -> None:
+    text = '{"id": 1, "name": "Alice", "age": 30}'
+    assert PlainRecord.model_validate_json(text) == PlainRecord(id=1, name="Alice", age=30)
+    with pytest.raises(ValidationError) as caught:
+        PlainRecord.model_validate_json("not valid json")
+    assert caught.value.errors()[0]["type"] == "json_invalid"
 
 
 def test_parsable_model_parse_json_with_nested_parsing() -> None:
@@ -46,159 +48,31 @@ def test_parsable_model_parse_json_with_nested_parsing() -> None:
     assert record.email == "alice@example.com"
 
 
-def test_parsable_model_parse_json_invalid_json() -> None:
-    """Test that ParsableModel.model_validate_json() raises error for invalid JSON."""
-    from pydantic import ValidationError
-
-    class SimpleRecord(ParsableModel):
-        id: int
-        name: str
-
-    # Should raise ValidationError for invalid JSON (Pydantic's error)
-    with pytest.raises(ValidationError):
-        SimpleRecord.model_validate_json("not valid json")
+class JsonUser(ParsableModel):
+    parser = Json()
+    name: str
+    age: int
 
 
-def test_json_parsable_model_auto_parse() -> None:
-    """Test that ParsableModel automatically parses JSON strings."""
-
-    class User(ParsableModel):
-        parser = Json()
-        name: str
-        age: int
-        email: str
-
-    # Test with JSON string via model_validate
-    json_str = '{"name": "Alice", "age": 30, "email": "alice@example.com"}'
-    user1 = User.model_validate(json_str)
-    assert user1.name == "Alice"
-    assert user1.age == 30
-    assert user1.email == "alice@example.com"
-
-    # Test with model_validate_json
-    user2 = User.model_validate_json(json_str)
-    assert user2.name == "Alice"
-    assert user2.age == 30
-    assert user2.email == "alice@example.com"
-
-    # Test with dict (should still work)
-    user3 = User.model_validate({"name": "Bob", "age": 25, "email": "bob@example.com"})
-    assert user3.name == "Bob"
-    assert user3.age == 25
-    assert user3.email == "bob@example.com"
-
-    # Test with kwargs (normal Pydantic behavior)
-    user4 = User(name="Charlie", age=35, email="charlie@example.com")
-    assert user4.name == "Charlie"
-    assert user4.age == 35
-    assert user4.email == "charlie@example.com"
+def test_json_user_representations() -> None:
+    text = '{"name": "Alice", "age": 30}'
+    expected = JsonUser(name="Alice", age=30)
+    assert JsonUser.model_validate(text) == expected
+    assert JsonUser.model_validate_json(text) == expected
+    assert JsonUser.model_validate(json.loads(text)) == expected
 
 
-def test_json_parsable_model_with_nested_parsing() -> None:
-    """Test that ParsableModel works with nested parse patterns."""
-
-    from pydantic import BaseModel
-
-    class Info(BaseModel):
-        name: str
-        age: int
-        city: str
-
+@pytest.mark.parametrize("as_json", [False, True])
+def test_json_model_with_nested_format(as_json: bool) -> None:
     class User(ParsableModel):
         parser = Json()
         id: int
         info: Annotated[Info, Format("{name} | {age} | {city}")]
         email: str
 
-    # JSON string with nested string that needs parsing
-    json_str = '{"id": 1, "info": "Alice | 30 | NYC", "email": "alice@example.com"}'
-    user = User.model_validate(json_str)
-    assert user.id == 1
-    assert user.info.name == "Alice"
-    assert user.info.age == 30
-    assert user.info.city == "NYC"
-    assert user.email == "alice@example.com"
-
-
-def test_json_parsable_model_invalid_json_array() -> None:
-    """Test that ParsableModel rejects JSON arrays."""
-
-    class User(ParsableModel):
-        parser = Json()
-        name: str
-        age: int
-
-    # JSON array should fail (not a dict)
-    with pytest.raises(ValidationError):
-        User.model_validate('[{"name": "Alice", "age": 30}]')
-
-
-def test_json_parsable_model_invalid_json_string() -> None:
-    """Test that ParsableModel rejects JSON string primitives."""
-
-    class User(ParsableModel):
-        parser = Json()
-        name: str
-        age: int
-
-    # JSON string primitive should fail
-    with pytest.raises(ValidationError):
-        User.model_validate('"just a string"')
-
-    # JSON number should fail
-    with pytest.raises(ValidationError):
-        User.model_validate("42")
-
-    # JSON boolean should fail
-    with pytest.raises(ValidationError):
-        User.model_validate("true")
-
-    # JSON null should fail
-    with pytest.raises(ValidationError):
-        User.model_validate("null")
-
-
-def test_json_parsable_model_malformed_json() -> None:
-    """Test that ParsableModel handles malformed JSON gracefully."""
-
-    class User(ParsableModel):
-        parser = Json()
-        name: str
-        age: int
-
-    # Missing closing brace
-    with pytest.raises(ValidationError):
-        User.model_validate('{"name": "Alice", "age": 30')
-
-    # Invalid JSON syntax
-    with pytest.raises(ValidationError):
-        User.model_validate('{"name": "Alice", age: 30}')
-
-
-def test_json_parsable_model_empty_string() -> None:
-    """Test that ParsableModel handles empty strings."""
-
-    class User(ParsableModel):
-        parser = Json()
-        name: str
-        age: int
-
-    # Empty string should fail (not valid JSON)
-    with pytest.raises(ValidationError):
-        User.model_validate("")
-
-
-def test_json_parsable_model_whitespace_string() -> None:
-    """Test that ParsableModel handles whitespace-only strings."""
-
-    class User(ParsableModel):
-        parser = Json()
-        name: str
-        age: int
-
-    # Whitespace-only string should fail (not valid JSON)
-    with pytest.raises(ValidationError):
-        User.model_validate("   ")
+    data = {"id": 1, "info": "Alice | 30 | NYC", "email": "alice@example.com"}
+    user = User.model_validate(json.dumps(data) if as_json else data)
+    assert user.model_dump() == {**data, "info": {"name": "Alice", "age": 30, "city": "NYC"}}
 
 
 def test_json_parsable_model_with_parse_json_field() -> None:
@@ -267,87 +141,83 @@ def test_json_parsable_model_with_parser() -> None:
     assert user2.age == 25
 
 
-def test_json_parsable_model_non_json_string_fallback() -> None:
-    """Test that ParsableModel falls back gracefully for non-JSON strings."""
-    from pydantic import BaseModel
-
-    class Info(BaseModel):
-        name: str
-        age: int
-
-    class User(ParsableModel):
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_json_constants_are_mismatches(constant: str) -> None:
+    class Record(ParsableModel):
         parser = Json()
-        id: int
-        info: Annotated[Info, Format("{name} | {age}")]
-        email: str
+        n: float
 
-    # Non-JSON string at top level should fail (not a dict)
-    # But field-level parsing should still work if we pass a dict
-    data = {"id": 1, "info": "Alice | 30", "email": "alice@example.com"}
-    user = User.model_validate(data)
-    assert user.info.name == "Alice"
-    assert user.info.age == 30
-
-
-def test_model_validate_json_method() -> None:
-    """Test the model_validate_json() convenience method."""
-
-    class User(ParsableModel):
-        parser = Json()
-        name: str
-        age: int
-        email: str
-
-    json_str = '{"name": "Alice", "age": 30, "email": "alice@example.com"}'
-    user = User.model_validate_json(json_str)
-    assert user.name == "Alice"
-    assert user.age == 30
-    assert user.email == "alice@example.com"
-
-    # Should be equivalent to model_validate
-    user2 = User.model_validate(json_str)
-    assert user.name == user2.name
-    assert user.age == user2.age
-    assert user.email == user2.email
-
-
-def test_json_parsable_model_rejects_plain_text() -> None:
-    """Test that ParsableModel rejects non-JSON strings."""
-
-    class User(ParsableModel):
-        parser = Json()
-        name: str
-        age: int
-
-    # This should fail with ValidationError (not JSONDecodeError)
+    text = '{"n":' + constant + "}"
+    with pytest.raises(ParseMismatch):
+        Json().parse(text)
+    assert (Json() | Format("{raw}")).parse(text) == {"raw": text}
     with pytest.raises(ValidationError):
-        User.model_validate("not a json string")
-
-    # String that starts with '{' but isn't valid JSON should fail gracefully
-    with pytest.raises(ValidationError):
-        User.model_validate("{invalid json")
+        Record.model_validate(text)
+    assert Record.try_validate(text).errors[0].type == "parse_mismatch"
+    assert Json().parse('{"n":"' + constant + '"}') == {"n": constant}
 
 
-def test_json_pattern_non_string_input() -> None:
-    """Test that Json.parse raises TypeError for non-string input."""
-    pattern = Json()
+scalar = (
+    st.none()
+    | st.booleans()
+    | st.integers()
+    | st.floats(allow_nan=False, allow_infinity=False)
+    | st.text()
+)
+json_value = st.recursive(
+    scalar,
+    lambda children: (
+        st.lists(children, max_size=4) | st.dictionaries(st.text(), children, max_size=4)
+    ),
+    max_leaves=16,
+)
+objects = st.dictionaries(st.text(), json_value, max_size=5)
+adapter = TypeAdapter(Annotated[dict[str, Any], Json()])
 
-    with pytest.raises(TypeError, match="Expected string"):
-        pattern.parse(123)  # type: ignore[arg-type]
+
+@given(objects, st.booleans())
+@example({}, False)
+@example({"世界": [None, True, {"🚀": [0, 1.0, "1"]}]}, True)
+def test_json_object_round_trip(data: dict[str, Any], ascii_only: bool) -> None:
+    text = json.dumps(data, ensure_ascii=ascii_only, allow_nan=False)
+    result = Json().parse(text)
+    assert result == data
+    # Python equality alone would accept a boolean in place of 1.
+    assert json.dumps(result, sort_keys=True) == json.dumps(data, sort_keys=True)
+    assert adapter.validate_python(text) == data
 
 
-def test_json_pattern_non_object() -> None:
-    """Test that Json.parse raises ValueError for non-object JSON."""
-    pattern = Json()
+def assert_mismatch(text: str) -> None:
+    with pytest.raises(ParseMismatch):
+        Json().parse(text)
+    assert (Json() | Regex(r"(?s)(?P<raw>.*)")).parse(text) == {"raw": text.strip()}
+    for validate in (JsonUser.model_validate, adapter.validate_python):
+        with pytest.raises(ValidationError) as exc:
+            validate(text)
+        assert exc.value.errors()[0]["type"] == "parse_mismatch"
+    result = JsonUser.try_validate(text)
+    assert result.partial == {}
+    assert [e.type for e in result.errors] == ["parse_mismatch"]
 
-    # JSON array (not an object)
-    with pytest.raises(ValueError, match="JSON value must be an object"):
-        pattern.parse("[1, 2, 3]")
 
-    # JSON string (not an object)
-    with pytest.raises(ValueError, match="JSON value must be an object"):
-        pattern.parse('"just a string"')
+@given(scalar | st.lists(json_value, max_size=5))
+@example([])
+@example([{"name": "Alice", "age": 30}])
+@example(None)
+@example("text")
+@example(True)
+@example(42)
+def test_json_non_objects_can_fall_back(value: Any) -> None:
+    assert_mismatch(json.dumps(value))
 
-    # JSON number (not an object)
-    with pytest.raises(ValueError, match="JSON value must be an object"):
-        pattern.parse("123")
+
+@given(objects)
+def test_truncated_and_trailing_json(data: dict[str, Any]) -> None:
+    text = json.dumps(data)
+    assert_mismatch(text[:-1])
+    assert_mismatch(text + " {}")
+
+
+@pytest.mark.parametrize("text", ["", "   ", "not JSON", "{invalid json", '{"x": 1, age: 30}'])
+def test_json_malformed_input(text: str) -> None:
+    assert_mismatch(text)

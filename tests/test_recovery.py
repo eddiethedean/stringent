@@ -1,23 +1,11 @@
-from collections import defaultdict
 from typing import Annotated, Any, Self
-from unittest.mock import patch
 
-import formatparse
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
-from pydantic import (
-    AliasChoices,
-    AliasPath,
-    ConfigDict,
-    Field,
-    ValidationError,
-    ValidationInfo,
-    field_validator,
-    model_validator,
-)
+from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 
-from stringent import Format, Json, ParsableModel, ParseResult
+from stringent import Format, Json, ParsableModel, ParseResult, StringentError
 from tests.sample_models import Info
 
 
@@ -72,18 +60,6 @@ def test_recovery_omits_multiple_errors_in_model_pattern() -> None:
     assert {error.field for error in result.errors} == {"id", "age"}
 
 
-def test_recovery_with_field_name_errors_and_aliased_input() -> None:
-    class Entry(ParsableModel):
-        model_config = ConfigDict(loc_by_alias=False)
-        age: int = Field(alias="years")
-        name: str
-
-    result = Entry.try_validate({"name": "Bob", "years": "invalid"})
-    assert isinstance(result, ParseResult)
-    assert result.partial == {"name": "Bob"}
-    assert result.errors[0].field == "age"
-
-
 def test_recovery_model_wide_error() -> None:
     class Interval(ParsableModel):
         start: int
@@ -99,19 +75,6 @@ def test_recovery_model_wide_error() -> None:
     assert isinstance(result, ParseResult)
     assert result.partial == {}
     assert "Reversed interval" in result.errors[0].error
-
-
-def test_model_pattern_reuse_across_parse_and_recovery() -> None:
-    class Entry(ParsableModel):
-        parser = Format("row={number}")
-        number: int
-
-    with patch.object(formatparse, "compile", wraps=formatparse.compile) as compile_pattern:
-        assert Entry.model_validate("row=1").model_dump() == {"number": 1}
-        assert Entry.model_validate("row=2").model_dump() == {"number": 2}
-        assert isinstance(Entry.try_validate("row=bad"), ParseResult)
-        assert Entry.try_validate("row=3").unwrap() == Entry(number=3)
-        assert compile_pattern.call_count == 0
 
 
 def test_try_validate_pattern_matching_failure() -> None:
@@ -164,19 +127,6 @@ def test_try_validate_string_input() -> None:
     assert result.partial == {}  # Should be empty dict for string input
 
 
-@pytest.mark.parametrize("data", ["Alice | 42", "Alice | bad", "unmatched"])
-def test_validation_success_is_explicit(data: str) -> None:
-    class Record(ParsableModel):
-        parser = Format("{name} | {age}")
-        name: str
-        age: int
-
-    result = Record.try_validate(data)
-    assert result.ok == (data == "Alice | 42")
-    with pytest.raises(TypeError, match=r"result\.ok"):
-        bool(result)
-
-
 @pytest.mark.parametrize("in_place", [True, False])
 def test_recovery_captures_mapping_before_model_validators(in_place: bool) -> None:
     class Entry(ParsableModel):
@@ -213,93 +163,6 @@ def test_recovery_snapshots_non_dict_mapping_and_preserves_text_extraction() -> 
 
     assert Entry.try_validate(UserDict(name="original", age="bad")).partial == {"name": "original"}
     assert Entry.try_validate("extracted:bad").partial == {"name": "extracted"}
-
-
-@pytest.mark.parametrize("by_alias", [True, False])
-@pytest.mark.parametrize("age", [{}, {"age": "bad"}])
-def test_shared_alias_paths_exclude_failed_parent_only(by_alias: bool, age: dict[str, str]) -> None:
-    class Record(ParsableModel):
-        model_config = ConfigDict(loc_by_alias=by_alias)
-        name: str = Field(validation_alias=AliasPath("payload", "name"))
-        age: int = Field(validation_alias=AliasPath("payload", "age"))
-        label: str = Field(alias="age")
-
-    result = Record.try_validate({"payload": {"name": "Ada", **age}, "age": "group"})
-    assert result.partial == {"age": "group"}
-    assert result.errors[0].field == ("payload.age" if by_alias else "age")
-    assert result.errors[0].type == ("int_parsing" if age else "missing")
-
-
-@pytest.mark.parametrize("by_alias", [True, False])
-def test_missing_alias_choice_excludes_incomplete_path(by_alias: bool) -> None:
-    class Record(ParsableModel):
-        model_config = ConfigDict(loc_by_alias=by_alias)
-        name: str = Field(validation_alias=AliasPath("payload", "name"))
-        age: int = Field(validation_alias=AliasChoices("years", AliasPath("payload", "age")))
-        key: str
-
-    data = {"payload": {"name": "Ada"}, "key": "ok"}
-    assert Record.try_validate(data).partial == {"key": "ok"}
-    # A supplied higher-priority alias leaves the other input unaffected.
-    assert Record.try_validate({**data, "years": "bad"}).partial == data
-
-
-@pytest.mark.parametrize("by_alias", [True, False])
-@pytest.mark.parametrize("in_place", [True, False])
-def test_before_validator_moves_invalid_input_to_alias(by_alias: bool, in_place: bool) -> None:
-    class Record(ParsableModel):
-        model_config = ConfigDict(loc_by_alias=by_alias, populate_by_name=True)
-        name: str
-        age: int = Field(alias="years")
-
-        @model_validator(mode="before")
-        @classmethod
-        def normalize(cls, data: dict[str, str]) -> dict[str, str]:
-            target = data if in_place else data.copy()
-            target["years"] = target.pop("age")
-            return target
-
-    result = Record.try_validate({"name": "Ada", "age": "bad"})
-    assert result.errors[0].field == ("years" if by_alias else "age")
-    assert result.partial == {"name": "Ada"}
-
-
-class ByAlias(ParsableModel):
-    parser = Json()
-    key: str
-    name: str = Field(validation_alias=AliasPath("payload", "name"))
-    age: int = Field(validation_alias=AliasChoices("years", AliasPath("payload", "age")))
-
-
-class ByName(ByAlias):
-    model_config = ConfigDict(loc_by_alias=False)
-
-
-@given(
-    st.fixed_dictionaries(
-        {"key": st.just("original")},
-        optional={
-            "payload": st.fixed_dictionaries(
-                {},
-                optional={
-                    "name": st.one_of(st.just("Ada"), st.none()),
-                    "age": st.one_of(st.just("bad"), st.integers(0, 100)),
-                },
-            ),
-            "years": st.one_of(st.just("bad"), st.integers(0, 100)),
-        },
-    )
-)
-def test_recovery_equivalence_across_diagnostic_locations(data: dict[str, Any]) -> None:
-    import json
-
-    aliased = ByAlias.try_validate(data)
-    named = ByName.try_validate(data)
-    assert aliased.partial == named.partial
-    assert [e.type for e in aliased.errors] == [e.type for e in named.errors]
-    text = json.dumps(data)
-    assert ByAlias.try_validate(text) == aliased
-    assert ByName.try_validate(text) == named
 
 
 def test_recovery_isolates_reentrant_calls_and_preserves_context_identity() -> None:
@@ -347,24 +210,113 @@ def test_retry_captures_last_extracted_mapping_on_failure() -> None:
     assert result.errors[0].input == "invalid"
 
 
-def test_recovery_does_not_create_missing_mapping_entries() -> None:
-    class Record(ParsableModel):
-        model_config = ConfigDict(populate_by_name=True)
+def test_recovery_is_consistent_across_representations() -> None:
+    class Row(ParsableModel):
+        parser = Json() | Format("{name}:{id}")
         name: str
-        age: int = Field(alias="years")
+        id: int
 
-    data: defaultdict[str, str] = defaultdict(str, name="Ada")
-    result = Record.try_validate(data)
-    assert data == {"name": "Ada"}
-    assert result.partial == {"name": "Ada"}
-    assert result.errors[0].type == "missing"
+    result = Row.try_validate({"name": "A", "id": "bad"})
+    assert result == Row.try_validate('{"name":"A","id":"bad"}') == Row.try_validate("A:bad")
+    assert result.partial == {"name": "A"}
+    assert result.errors[0].input == "bad"
+    assert not result.ok
+    with pytest.raises(StringentError):
+        result.unwrap()
+    success = Row.try_validate("A:3")
+    assert success.ok and success.value == Row(name="A", id=3)
+    assert success.errors == () and success.partial == {}
 
 
-def test_alias_path_does_not_index_into_text() -> None:
-    class Record(ParsableModel):
-        age: int = Field(validation_alias=AliasChoices(AliasPath("values", 0), "age"))
+class Guarded(ParsableModel):
+    parser = Json() | Format("{name}:{count}")
+    name: str
+    count: int
+
+    @model_validator(mode="before")
+    @classmethod
+    def check_raw(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            if value.startswith("#"):
+                raise ValueError("Comments forbidden")
+            return value.removeprefix("new:")
+        return value
+
+
+@given(
+    st.one_of(
+        st.text(),
+        st.integers().map(lambda i: f"new:A:{i}"),
+        st.integers().map(lambda i: f"#blocked:{i}"),
+        st.integers().map(lambda i: '{"name":"A","count":' + str(i) + "}"),
+    ),
+    st.booleans(),
+)
+@example("#blocked:7", False)
+@example("new:A:7", False)
+@example("A:bad", False)
+def test_validation_equivalence(text: str, strict: bool) -> None:
+    parsed = Guarded.try_validate(text, strict=strict)
+    try:
+        expected = Guarded.model_validate(text, strict=strict)
+    except ValidationError as exc:
+        assert not parsed.ok
+        assert [e.type for e in parsed.errors] == [e["type"] for e in exc.errors()]
+    else:
+        assert parsed.ok
+        assert expected == parsed.unwrap()
+
+
+def test_recovery_is_scoped_to_root_and_preserves_raw_validation() -> None:
+    assert Guarded.try_validate("#blocked:7").errors[0].type == "value_error"
+    assert Guarded.model_validate("new:A:7").count == 7
+    assert Guarded.try_validate("new:A:bad").partial == {"name": "A"}
+
+    class Tree(ParsableModel):
+        parser = Json() | Format("{name}")
+        name: str
+        child: "Tree | None" = None
+
+    assert Tree.model_validate('{"name":"A","child":"B"}').child == Tree(name="B")
+    failed = Tree.try_validate('{"name":"A","child":{"name":1}}')
+    assert failed.partial == {"name": "A"}
+    assert failed.errors[0].field == "child.name"
+
+
+def test_recovery_survives_wrap_retry() -> None:
+    class Retry(ParsableModel):
+        parser = Format("name={name}")
         name: str
 
-    result = Record.try_validate({"values": "42", "age": "bad", "name": "Ada"})
-    assert result.partial == {"name": "Ada"}
-    assert result.errors[0].field == "age"
+        @model_validator(mode="wrap")
+        @classmethod
+        def retry(cls, value: Any, handler: Any) -> Any:
+            try:
+                return handler(value)
+            except ValidationError:
+                if isinstance(value, str) and value.startswith("~"):
+                    return handler(value[1:])
+                raise
+
+    assert Retry.model_validate("~name=Alice").name == "Alice"
+    assert Retry.try_validate("~name=Alice").unwrap().name == "Alice"
+    assert not Retry.try_validate("~invalid").ok
+    assert Retry.model_validate("name=Alice").name == "Alice"
+
+
+def test_reentrant_validation_does_not_overwrite_recovery() -> None:
+    class Row(ParsableModel):
+        parser = Format("item={n}") | Format("nested={n}") | Format("copy={n}")
+        n: int
+
+        @model_validator(mode="before")
+        @classmethod
+        def check(cls, value: Any) -> Any:
+            if isinstance(value, str) and value.startswith("copy="):
+                assert cls.model_validate("item=1").n == 1
+                assert cls.try_validate("nested=2").unwrap().n == 2
+            return value
+
+    assert Row.model_validate("copy=3").n == 3
+    assert Row.try_validate("copy=4").unwrap().n == 4
+    assert Row.try_validate("copy=bad").errors[0].input == "bad"

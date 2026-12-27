@@ -18,7 +18,7 @@ See the [migration guide](docs/user-guides/migration-guide.md) for replacements 
 ### Review fixes
 
 - Blank optional fields preserve the correct delimiter after other fields are omitted, including mixed separators and escaped braces.
-- Recovery snapshots the keys seen by validation before wrap validators restore their input. Typed extras and aliased fields can share a name without silently retaining the failed value.
+- Recovery records the selected nested alias before wrap validators restore their input. When a typed extra shares a field name, union errors and missing child fields now exclude the failed input and preserve the valid alias.
 - Union diagnostics use stable model names in Pydantic, recovery and FastAPI responses.
 - Oversized regex repetition counts raise `PatternSyntaxError`. The JSON parser treats unquoted `NaN`, `Infinity` and `-Infinity` as mismatches.
 

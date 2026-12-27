@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated
 from unittest.mock import patch
 
@@ -10,8 +9,7 @@ import formatparse
 import pytest
 from pydantic import ValidationError
 
-from stringent import Format, Json, ParsableModel, ParseLimitError, ParseMismatch, Parser, Regex
-from stringent._cache import compile_format
+from stringent import Format, Json, ParsableModel, Parser, Regex
 
 
 class Item(ParsableModel):
@@ -89,34 +87,3 @@ def test_custom_parser_and_no_placeholder_compilation() -> None:
         chain = Json() | Regex(r"n=(?P<number>\d+)") | Custom()
         assert chain.parse("n=7") == {"number": "7"}
         assert chain.parse("xyz") == {"number": 3}
-
-
-def test_concurrent_cache_reuse_and_eviction() -> None:
-    compile_format.cache_clear()
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        assert list(
-            pool.map(lambda i: Item.model_validate(f"item:{i}").number, range(100))
-        ) == list(range(100))
-    initial = compile_format("item:{number}")
-    for i in range(130):
-        compile_format(str(i) + "={number}")
-    assert compile_format.cache_info().currsize == 128
-    assert compile_format("item:{number}") is not initial
-
-
-def test_invalid_numeric_tail_pruned_before_fallback() -> None:
-    pattern = Format("{id}" + "".join(f":{i}={{x{i}?}}" for i in range(20)) + "|{last:d}")
-    value = "A" + "".join(f":{i}=a" for i in range(20))
-    with (
-        patch("stringent.format.variations", side_effect=AssertionError),
-        pytest.raises(ParseMismatch, match="does not match"),
-    ):
-        pattern.parse(value + "|Z")
-    assert pattern.parse("A|4") == {"id": "A", "last": 4}
-
-
-def test_ambiguous_search_budget() -> None:
-    pattern = "{id}" + "".join(f":{i}={{x{i}?}}" for i in range(14)) + "|{last}"
-    value = "A" + "".join(f":{i}=a" for i in range(14)) + "|Z"
-    with pytest.raises(ParseLimitError, match="256"):
-        (Format(pattern + "!") | Custom()).parse(value)

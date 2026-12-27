@@ -16,13 +16,22 @@ _Path = tuple[str | int, ...]
 
 
 @dataclass(slots=True)
+class _Input:
+    data: Any
+    # A wrap validator can restore nested containers as soon as its handler
+    # returns. Keep the actual selection without deep-copying user objects.
+    aliases: dict[str, tuple[_Path, Any]]
+
+
+@dataclass(slots=True)
 class _Capture:
     model: type[BaseModel]
-    original: dict[Any, Any] | None
-    current: Any
+    paths: dict[str, list[_Path]]
+    original: _Input | None
+    current: _Input
 
     @property
-    def source(self) -> Any:
+    def source(self) -> _Input:
         # Keep mapping values from before user validators ran. Text only
         # acquires fields after the root parser has extracted a dictionary.
         return self.original if self.original is not None else self.current
@@ -52,9 +61,7 @@ def record_input(value: Any) -> None:
     """Remember the current attempt without changing the user's validation context."""
     capture = _active.get()
     if capture is not None:
-        if isinstance(value, Mapping):
-            value = dict(value)
-        capture.current = value
+        capture.current = _snapshot(capture.paths, value)
 
 
 def _paths(name: str, alias: str | AliasPath | AliasChoices, by_name: bool) -> list[_Path]:
@@ -86,32 +93,48 @@ def _lookup(data: Any, path: _Path) -> Any:
     return data
 
 
-def _selected_path(data: Any, paths: list[_Path]) -> _Path | None:
-    for path in paths:
-        if _lookup(data, path) is not _MISSING:
-            return path
-    return None
-
-
-def _input_owners(
-    model: type[BaseModel], source: Mapping[Any, Any], current: Any
-) -> tuple[dict[str, Any], dict[_Path, set[str]]]:
-    """Map diagnostic paths back to the original top-level inputs for each field."""
+def _alias_paths(model: type[BaseModel]) -> dict[str, list[_Path]]:
     config = model.model_config
+    if not config.get("validate_by_alias", True):
+        return {}
     by_name = config.get("validate_by_name", config.get("populate_by_name", False))
-    by_alias = config.get("validate_by_alias", True)
+    return {
+        name: _paths(name, field.validation_alias, by_name)
+        for name, field in model.model_fields.items()
+        if field.validation_alias is not None
+    }
+
+
+def _snapshot(paths: dict[str, list[_Path]], data: Any) -> _Input:
+    if not isinstance(data, Mapping):
+        return _Input(data, {})
+    snapshot = _Input(dict(data), {})
+    for name, choices in paths.items():
+        for path in choices:
+            value = _lookup(snapshot.data, path)
+            if value is not _MISSING:
+                snapshot.aliases[name] = (path, value)
+                break
+    return snapshot
+
+
+def _input_owners(capture: _Capture) -> tuple[dict[str, Any], dict[_Path, set[str]]]:
+    """Map diagnostic paths back to the original top-level inputs for each field."""
+    model = capture.model
+    source = capture.source.data
+    current = capture.current.data
+    config = model.model_config
     loc_by_alias = config.get("loc_by_alias", True)
     partial: dict[str, Any] = {}
     owners: dict[_Path, set[str]] = {}
-    for name, field in model.model_fields.items():
-        alias = field.validation_alias
-        if alias is None or not by_alias:
+    for name in model.model_fields:
+        paths = capture.paths.get(name)
+        if not paths:
             if name in source:
                 partial[name] = source[name]
             continue
 
-        paths = _paths(name, alias, by_name)
-        original = _selected_path(source, paths)
+        original, _ = capture.source.aliases.get(name, (None, None))
         if original is not None:
             key = str(original[0])
             partial[key] = source[key]
@@ -119,10 +142,7 @@ def _input_owners(
         if loc_by_alias and len(paths) == 1:
             continue
 
-        selected = original
-        if len(paths) > 1 and current is not source:
-            # A before-validator may have switched which alias Pydantic saw.
-            selected = _selected_path(current, paths)
+        selected, value = capture.current.aliases.get(name, (None, None))
         # A missing field is reported at the first alias even when a different
         # choice has a supplied parent. loc_by_alias only controls presentation.
         location = (selected or paths[0]) if loc_by_alias else (name,)
@@ -137,7 +157,7 @@ def _input_owners(
                 and isinstance(current, Mapping)
                 and name in source
                 and name not in current
-                and source[name] is _lookup(current, selected)
+                and source[name] is value
             ):
                 keys.add(name)
         else:
@@ -147,21 +167,39 @@ def _input_owners(
     return partial, owners
 
 
+def _matches_input(value: Any, tail: _Path, target: Any) -> bool:
+    """Diagnostics may include union labels or point to a missing child's parent."""
+    if value is target:
+        return True
+    # A union label may itself be a key in the input. Keep both interpretations
+    # and deduplicate by identity, including for shared or recursive containers.
+    parents = {id(value): value}
+    for part in tail:
+        for parent in tuple(parents.values()):
+            child = _lookup(parent, (part,))
+            if child is target:
+                return True
+            if isinstance(child, (Mapping, list, tuple)):
+                parents[id(child)] = child
+    return False
+
+
 def _matches_extra(capture: _Capture, error: ErrorDetails) -> bool:
     """Typed extras can report the same location as a field populated by alias."""
     config = capture.model.model_config
+    loc = error["loc"]
     return (
         config.get("extra") == "allow"
         and config.get("loc_by_alias") is False
-        and _lookup(capture.current, error["loc"]) is error["input"]
+        and _matches_input(_lookup(capture.current.data, loc[:1]), loc[1:], error["input"])
     )
 
 
 def _partial(capture: _Capture, errors: list[ErrorDetails]) -> dict[str, Any]:
-    source = capture.source
+    source = capture.source.data
     if not isinstance(source, Mapping) or any(not error["loc"] for error in errors):
         return {}
-    partial, owners = _input_owners(capture.model, source, capture.current)
+    partial, owners = _input_owners(capture)
     for error in errors:
         loc = error["loc"]
         if not isinstance(loc[0], str) or (len(loc) == 1 and error["type"] == "invalid_key"):
@@ -177,14 +215,9 @@ def _partial(capture: _Capture, errors: list[ErrorDetails]) -> dict[str, Any]:
             partial.pop(loc[0], None)
             # Identical values can make the location ambiguous. In that case
             # exclude both possible inputs rather than retaining a failed one.
-            alias = capture.model.model_fields[loc[0]].validation_alias
-            if alias is not None:
-                selected = _selected_path(capture.current, _paths(loc[0], alias, False))
-                if (
-                    selected is None
-                    or _lookup(capture.current, selected + loc[1:]) is not error["input"]
-                ):
-                    continue
+            selected = capture.current.aliases.get(loc[0])
+            if selected is None or not _matches_input(selected[1], loc[1:], error["input"]):
+                continue
         for key in failed or {loc[0]}:
             partial.pop(key, None)
     return partial
@@ -194,7 +227,9 @@ def validate_with_recovery(
     model: type[Model], data: Any, *, strict: bool | None, context: Any
 ) -> ParseResult[Model]:
     """Run one normal validation, retaining original fields and Pydantic diagnostics."""
-    capture = _Capture(model, dict(data) if isinstance(data, Mapping) else None, data)
+    paths = _alias_paths(model)
+    initial = _snapshot(paths, data)
+    capture = _Capture(model, paths, initial if isinstance(data, Mapping) else None, initial)
     token = _pending.set(capture)
     try:
         value = model.model_validate(data, strict=strict, context=context)
@@ -206,7 +241,9 @@ def validate_with_recovery(
         )
         return ParseResult(None, _partial(capture, errors), issues)
     except ParseLimitError as exc:
-        return ParseResult(None, {}, (ParseError("", str(exc), "parse_limit", capture.source),))
+        return ParseResult(
+            None, {}, (ParseError("", str(exc), "parse_limit", capture.source.data),)
+        )
     finally:
         _pending.reset(token)
     return ParseResult(value, {}, ())

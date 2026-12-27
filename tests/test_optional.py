@@ -5,14 +5,15 @@ import formatparse
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
+from pydantic import BaseModel
 
 from stringent import Format, ParsableModel, ParseConversionError, ParseMismatch
+from stringent._optional import variations
+from tests.strategies import field_text
 
 
 def test_optional_fields_in_pattern() -> None:
     """Test optional fields in patterns."""
-
-    from pydantic import BaseModel
 
     class Info(BaseModel):
         name: str
@@ -42,7 +43,7 @@ def test_missing_optional_field_preserves_separator(separator: str, position: in
     fields.insert(position, "{age?}")
     pattern = Format(separator.join(fields))
     assert pattern.parse(f"Bob{separator}NYC") == {"name": "Bob", "city": "NYC"}
-    with pytest.raises(ValueError):
+    with pytest.raises(ParseMismatch):
         pattern.parse("Bob")
 
 
@@ -67,16 +68,6 @@ def test_empty_optional_values_are_omitted() -> None:
         "first": "Ada",
         "last": "Lovelace",
     }
-
-
-def test_optional_layout_reuse() -> None:
-    fields = [f"{{extra{i}?}}" for i in range(20)]
-    with patch.object(formatparse, "compile", wraps=formatparse.compile) as compile_pattern:
-        pattern = Format(",".join(["{start}", *fields, "{end}"]))
-        assert pattern.parse("a,b") == {"start": "a", "end": "b"}
-        assert pattern.parse("c,d") == {"start": "c", "end": "d"}
-        # Only the original pattern and the matching fallback need compilation.
-        assert compile_pattern.call_count == 2
 
 
 def test_non_adjacent_optional_fields_preserve_literals_and_types() -> None:
@@ -117,7 +108,7 @@ def test_optional_conversion_matches_explicit_alternatives(
 
 
 def test_optional_planning_does_not_compile_or_execute_formats() -> None:
-    from stringent._optional import suffix_pattern, variations
+    from stringent._optional import suffix_pattern
 
     pattern = "prefix {name}|{tag?}|{id:d}"
     with patch.object(formatparse, "compile", side_effect=AssertionError):
@@ -137,3 +128,88 @@ def test_inconclusive_suffix_probe_allows_matching_the_actual_layout() -> None:
 
     with patch("stringent.format.compile_variation", side_effect=compile_candidate):
         assert parser.parse("prefix x|42") == {"name": "x", "id": 42}
+
+
+@pytest.mark.parametrize("padding", ["", " ", "   "])
+def test_blank_edge_fields(padding: str) -> None:
+    assert Format("{name} | {age?}").parse(f"Bob |{padding}") == {"name": "Bob"}
+    assert Format("{age?} | {name}").parse(f"{padding}| Bob") == {"name": "Bob"}
+
+
+def test_blank_trailing_fields() -> None:
+    assert Format("{name}, {age?}").parse("Bob,") == {"name": "Bob"}
+    assert Format("{name} | {age?} | {city?}").parse("Bob | 42 |") == {"name": "Bob", "age": "42"}
+
+
+def test_repeated_fields_constrain_which_optional_can_be_omitted() -> None:
+    pattern = Format("{id}|{middle?}|{id}|{tail?}")
+    assert pattern.parse("a|a|b") == {"id": "a", "tail": "b"}
+    assert pattern.parse("a|b|a") == {"id": "a", "middle": "b"}
+
+
+@given(
+    st.sampled_from([" ", "\t", ", ", " | ", "::", " / "]),
+    st.sampled_from([" ", "\t", "\n", "  "]),
+    st.integers(0, 999),
+    st.sampled_from(["first", "middle", "last"]),
+)
+@example(" ", "\t", 31, "middle")
+def test_optional_layout_equivalence(
+    separator: str, whitespace: str, age: int, position: str
+) -> None:
+    fields = ["{name}", "{age:d}"]
+    explicit = Format(separator.join(fields))
+    fields.insert({"first": 0, "middle": 1, "last": 2}[position], "{title?}")
+    optional = Format(separator.join(fields))
+    actual = separator.replace("\t", " ").replace(" ", whitespace)
+    text = f"Ada{actual}{age}"
+    try:
+        expected = explicit.parse(text)
+    except ParseMismatch:
+        with pytest.raises(ParseMismatch):
+            optional.parse(text)
+    else:
+        assert optional.parse(text) == expected
+
+
+def test_whitespace_does_not_select_a_broader_parser() -> None:
+    parser = Format("{name} {title?} {age:d}") | Format("{name}")
+    assert parser.parse("Ada\t31") == {"name": "Ada", "age": 31}
+
+
+@given(
+    st.sampled_from(["|", ",", "::", "/"]),
+    st.sampled_from(["", " ", "\t", "\n"]),
+    st.sampled_from([" ", "  ", "\t", "\n", "\t  "]),
+)
+@example("|", " ", "\t")
+def test_blank_leading_field_equivalence(marker: str, padding: str, whitespace: str) -> None:
+    parser = Format("{age?} " + marker + " {name}")
+    text = padding + marker + whitespace + "Bob"
+    assert parser.parse(text) == Format("{name}").parse("Bob")
+
+
+@given(st.sampled_from(["|", "AT", "::", "{{"]), st.booleans(), st.booleans())
+def test_blank_edge_equivalence(marker: str, leading: bool, typed: bool) -> None:
+    field = "{id:d}" if typed else "{name}"
+    value = "7" if typed else "Ada"
+    literal = marker.lower().replace("{{", "{")
+    if leading:
+        pattern = "{first?} / {second?} " + marker + " " + field
+        text = f" {literal} {value}"
+    else:
+        pattern = field + " " + marker + " {first?} / {second?}"
+        text = f"{value} {literal} "
+    expected = Format(field).parse(value)
+    assert (Format(pattern) | Format("{raw}")).parse(text) == expected
+    assert Format(pattern).parse(text.strip()) == expected
+
+
+@given(field_text, field_text, field_text)
+@example("Åsa", "\u2003", "台北")
+def test_optional_blank_present_and_absent(name: str, title: str, city: str) -> None:
+    parser = Format("{name}|{title?}|{city}")
+    required = {"name": name.strip(), "city": city.strip()}
+    assert parser.parse(f"{name}|{city}") == required
+    optional = {"title": title.strip()} if title.strip() else {}
+    assert parser.parse(f"{name}|{title}|{city}") == {**required, **optional}

@@ -1,10 +1,13 @@
 from typing import Annotated
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from pydantic import EmailStr, ValidationError
 
 from stringent import Format, ParsableModel
-from tests.sample_models import Info
+from tests.sample_models import Info, Record
+from tests.strategies import field_text
 
 
 def test_parsable_model_parse_with_pattern() -> None:
@@ -80,3 +83,51 @@ def test_parsable_model_parse_invalid_string() -> None:
 
     with pytest.raises(ValidationError, match="does not match pattern"):
         SimpleRecord.model_validate("invalid string")
+
+
+@pytest.mark.parametrize(
+    "raw", [{"name": "Alice", "age": 30, "city": "NYC"}, "Alice | 30 | NYC", "Alice 30 NYC"]
+)
+def test_nested_input_representations(raw: object) -> None:
+    data = {"id": 1, "info": raw, "email": "alice@example.com", "status": "Active"}
+    record = Record(**data)  # type: ignore[arg-type]
+    assert record.model_dump() == {**data, "info": {"name": "Alice", "age": 30, "city": "NYC"}}
+
+
+def test_parse_invalid_string() -> None:
+    """Test that invalid strings raise validation errors."""
+    data = {
+        "id": 1,
+        "info": "Invalid format",
+        "email": "test@example.com",
+        "status": "Active",
+    }
+    with pytest.raises(ValidationError):
+        Record(**data)  # type: ignore[arg-type]
+
+
+class Profile(ParsableModel):
+    parser = Format("{name}|{age}|{city}")
+    name: str
+    age: int
+    city: str
+
+
+class Envelope(ParsableModel):
+    id: int
+    info: Annotated[Info, Format("{name}|{age}|{city}")]
+    email: str
+
+
+@given(field_text, st.integers(), field_text, st.text())
+def test_nested_and_root_text_validation(name: str, age: int, city: str, email: str) -> None:
+    text = f"{name}|{age}|{city}"
+    fields = {"name": name.strip(), "age": age, "city": city.strip()}
+    profile = Profile.model_validate(text)
+    assert profile.model_dump() == fields
+    assert Profile.try_validate(text).unwrap() == profile
+    data = {"id": 1, "info": text, "email": email}
+    assert Envelope.model_validate(data).model_dump() == {**data, "info": fields}
+    failed = Profile.try_validate(f"{name}|bad|{city}")
+    assert failed.partial == {"name": name.strip(), "city": city.strip()}
+    assert [e.field for e in failed.errors] == ["age"]

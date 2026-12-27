@@ -327,7 +327,7 @@ def test_fastapi_union_error_locations() -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from tests.test_release_edges import Owner
+    from tests.sample_models import Owner
 
     app = FastAPI()
 

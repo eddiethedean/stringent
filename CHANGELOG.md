@@ -4,7 +4,7 @@
 
 ### Breaking changes
 
-- Python 3.11 is the minimum. Stringent uses Pydantic 2 and formatparse 0.8.8 or newer.
+- Python 3.11 is the minimum. Stringent uses Pydantic 2 and formatparse 0.8.9 or newer.
 - Import `Format`, `Json` and `Regex` from `stringent`. Compose parsers with `|`. Subclass `Parser` for custom extraction.
 - Use `Annotated` for fields and the `parser` class variable on `ParsableModel` for whole records. Declare accepted formats once.
 - Use Pydantic’s `model_validate` for both strings and dictionaries, and `model_validate_json` for JSON documents. Direct parser calls extract dictionaries.

@@ -30,3 +30,23 @@ def test_malformed_suffix(benchmark, count):
 def test_optional(benchmark):
     pattern = Format("{name} | {age?} | {city}")
     assert benchmark(pattern.parse, "Ada | Rome") == {"name": "Ada", "city": "Rome"}
+
+
+@pytest.mark.parametrize("size", [32, 256, 1024, 4096])
+def test_trailing_text(benchmark, size):
+    parser = Format("{name} | {message}")
+    message = ("some text " * (size // 10 + 1))[: size - 1] + "x"
+    assert benchmark(parser.parse, f"Ada | {message}") == {"name": "Ada", "message": message}
+
+
+def test_integer_mismatch(benchmark):
+    parser = Format("{id:d} | {city}")
+
+    def reject():
+        try:
+            parser.parse("bad-42 | Rome")
+        except ParseMismatch:
+            return
+        raise AssertionError("Expected a mismatched integer")
+
+    benchmark(reject)

@@ -2,7 +2,7 @@
 
 ## Custom parsers
 
-Subclass `Parser` to use a parser directly as `Annotated` metadata and on either side of `|`. Return a dictionary on success. Raise `ParseMismatch` only when another parser should be tried.
+Subclass `Parser` and implement `_parse(self, value: str)`. The hook receives a string. Return a dictionary on success. Raise `ParseMismatch` only when another parser should be tried.
 
 ```python
 from typing import Annotated
@@ -11,7 +11,7 @@ from stringent import Format, ParseMismatch, Parser
 
 
 class Tagged(Parser):
-    def parse(self, value: str) -> dict[str, str]:
+    def _parse(self, value: str) -> dict[str, str]:
         if not value.startswith("@"):
             raise ParseMismatch("Expected a leading @")
         return {"name": value[1:]}
@@ -21,12 +21,15 @@ class Account(BaseModel):
     name: str
 
 
+assert Tagged().parse("@ada") == {"name": "ada"}
 Handle = Annotated[Account, Tagged() | Format("user={name}")]
 adapter = TypeAdapter(Handle)
 assert adapter.validate_python("@ada") == adapter.validate_python("user=ada")
 ```
 
-Use the same `Parser` subclass for model configuration, field metadata and chains. Inherit from `Parser` and define a callable `parse` method. Virtual subclass registration is unsupported. To integrate an external parser, implement `parse` on a `Parser` subclass and delegate to the external library there.
+Call `parse()` for direct extraction. This final method rejects non-string inputs with `TypeError` and checks that the hook returned a dictionary. Defining a subclass that overrides `parse()` raises `ParseConfigError`. Use the same parser in chains, model configuration and `Annotated` metadata. During Pydantic validation, structured inputs bypass extraction.
+
+To integrate an external library, call it inside `_parse()`. Translate a recognized but unconvertible input to `ParseConversionError` and a broken parser definition to `ParseConfigError`. Configuration errors propagate through validation, recovery and unions. See [error handling](error-handling.md).
 
 ## Inheritance
 

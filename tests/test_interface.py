@@ -197,7 +197,7 @@ def test_parser_syntax_and_configuration_errors() -> None:
 )
 def test_only_mismatches_advance_a_chain(error: type[Exception]) -> None:
     class Custom(Parser):
-        def parse(self, value: str) -> dict[str, Any]:
+        def _parse(self, value: str) -> dict[str, Any]:
             raise error("stop")
 
     with pytest.raises(error, match="stop"):
@@ -206,7 +206,7 @@ def test_only_mismatches_advance_a_chain(error: type[Exception]) -> None:
 
 def test_limits_abort_validation_even_in_unions() -> None:
     class Limited(Parser):
-        def parse(self, value: str) -> dict[str, Any]:
+        def _parse(self, value: str) -> dict[str, Any]:
             raise ParseLimitError("exhausted")
 
     class Row(ParsableModel):
@@ -284,7 +284,7 @@ def test_recovery_excludes_ignored_keys_and_unselected_aliases() -> None:
 
 def test_custom_parser_is_interchangeable_across_boundaries() -> None:
     class Tagged(Parser):
-        def parse(self, value: str) -> dict[str, str]:
+        def _parse(self, value: str) -> dict[str, str]:
             if not value.startswith("@"):
                 raise ParseMismatch("Missing @")
             return {"name": value[1:]}
@@ -306,22 +306,19 @@ def test_custom_parser_is_interchangeable_across_boundaries() -> None:
     assert exc.value.errors()[0]["type"] == "parse_mismatch"
 
 
-def test_noncallable_parser_fails_at_configuration() -> None:
-    class Broken(Parser):
-        parse = None  # type: ignore[assignment]
+def test_noncallable_hook_fails_at_definition() -> None:
+    with pytest.raises(ParseConfigError, match="_parse must be callable"):
 
-    broken = Broken()
-    with pytest.raises(ParseConfigError, match="parse must be callable"):
+        class Broken(Parser):
+            _parse = None  # type: ignore[assignment]
 
-        class Invalid(ParsableModel):
-            parser = broken
 
-    with pytest.raises(ParseConfigError, match="parse must be callable"):
-        Json() | broken
-    with pytest.raises(ParseConfigError, match="parse must be callable"):
-        broken | Json()
-    with pytest.raises(ParseConfigError, match="parse must be callable"):
-        TypeAdapter(Annotated[Person, broken])
+def test_parser_cannot_override_public_entry_point() -> None:
+    with pytest.raises(ParseConfigError, match="Implement _parse"):
+
+        class Override(Parser):
+            def parse(self, value: str) -> dict[str, Any]:  # type: ignore[misc]
+                return {}
 
 
 def test_virtual_parser_registration_is_rejected() -> None:

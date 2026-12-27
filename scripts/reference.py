@@ -36,7 +36,15 @@ def render() -> str:
             lines.extend([f"`{name}{signature(obj)}`", ""])
         if obj is stringent.ParseResult:
             lines.extend(["### `ok: bool`", "", inspect.getdoc(obj.ok) or "", ""])
-        for method in ("parse", "try_validate", "unwrap"):
+        if (
+            isinstance(obj, type)
+            and issubclass(obj, stringent.Parser)
+            and obj is not stringent.Parser
+        ):
+            lines.extend(["Inherits [`Parser.parse()`](#parser).", ""])
+        for method in ("parse", "_parse", "try_validate", "unwrap"):
+            if method == "_parse" and obj is not stringent.Parser:
+                continue
             if method in vars(obj):
                 fn = getattr(obj, method)
                 lines.extend(

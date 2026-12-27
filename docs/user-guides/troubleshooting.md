@@ -6,7 +6,7 @@
 
 ## A string bypasses a custom parser
 
-Subclass `Parser` and implement `parse(self, value: str)`. This gives your parser the Pydantic hooks needed by `Annotated`. See [custom parsers](../advanced-patterns.md#custom-parsers).
+Subclass `Parser` and implement `_parse(self, value: str)`. The public `parse()` method is final. Use the parser instance as `Annotated` metadata to process strings before Pydantic validates the field. See [custom parsers](../advanced-patterns.md#custom-parsers).
 
 ## An integer fails strict validation
 

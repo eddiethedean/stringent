@@ -3,8 +3,10 @@ from unittest.mock import patch
 
 import formatparse
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
-from stringent import Format, ParsableModel
+from stringent import Format, ParsableModel, ParseConversionError, ParseMismatch
 
 
 def test_optional_fields_in_pattern() -> None:
@@ -87,3 +89,51 @@ def test_optional_fields_with_different_separators() -> None:
     pattern = Format("{name}, {title?} | {city} / {country?}")
     assert pattern.parse("Bob | NYC") == {"name": "Bob", "city": "NYC"}
     assert pattern.parse("Bob | NYC / US") == {"name": "Bob", "city": "NYC", "country": "US"}
+
+
+@given(
+    st.sampled_from(["prefix ", "wrong ", ""]),
+    st.sampled_from(["", "main|"]),
+    st.one_of(st.integers(min_value=-(2**65), max_value=2**65).map(str), st.just("invalid")),
+)
+@example("", "", "9223372036854775808")
+@example("prefix ", "", "9223372036854775808")
+@example("prefix ", "main|", "-9223372036854775809")
+def test_optional_conversion_matches_explicit_alternatives(
+    prefix: str, tag: str, number: str
+) -> None:
+    optional = Format("prefix {name}|{tag?}|{id:d}")
+    explicit = Format("prefix {name}|{tag}|{id:d}") | Format("prefix {name}|{id:d}")
+    fallback = Format("{text}")
+    text = f"{prefix}x|{tag}{number}"
+    for actual, expected in ((optional, explicit), (optional | fallback, explicit | fallback)):
+        try:
+            fields = expected.parse(text)
+        except (ParseMismatch, ParseConversionError) as exc:
+            with pytest.raises(type(exc)):
+                actual.parse(text)
+        else:
+            assert actual.parse(text) == fields
+
+
+def test_optional_planning_does_not_compile_or_execute_formats() -> None:
+    from stringent._optional import suffix_pattern, variations
+
+    pattern = "prefix {name}|{tag?}|{id:d}"
+    with patch.object(formatparse, "compile", side_effect=AssertionError):
+        assert suffix_pattern(pattern) == "{}|{id:d}"
+        assert list(variations(pattern, "prefix x|42")) == ["prefix {name}|{id:d}"]
+
+
+def test_inconclusive_suffix_probe_allows_matching_the_actual_layout() -> None:
+    from stringent._cache import compile_variation
+
+    parser = Format("prefix {name}|{tag?}|{id:d}")
+
+    def compile_candidate(pattern: str) -> formatparse.FormatParser:
+        if pattern == "{}|{id:d}":
+            raise OverflowError("inconclusive probe")
+        return compile_variation(pattern)
+
+    with patch("stringent.format.compile_variation", side_effect=compile_candidate):
+        assert parser.parse("prefix x|42") == {"name": "x", "id": 42}

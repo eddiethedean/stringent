@@ -171,7 +171,9 @@ def test_public_signatures_use_constructor_inputs() -> None:
     assert "## `Parser`" in reference
     assert "partial: Mapping[str, Any]" in reference
     assert "ParseResult[Self]" in reference
-    for internal in ("~T", "stringent.patterns.", "stringent.recovery.", "PlainSerializer"):
+    assert reference.count("### `_parse(self, value: str)") == 1
+    assert reference.count("### `parse(self, value: str)") == 1
+    for internal in ("~T", "stringent.", "PlainSerializer"):
         assert internal not in reference
 
 
@@ -319,3 +321,23 @@ def test_docs_teach_only_current_api(page: Path) -> None:
         "stringent.parser",
     ):
         assert retired not in text
+
+
+def test_fastapi_union_error_locations() -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from tests.test_release_edges import Owner
+
+    app = FastAPI()
+
+    @app.post("/owners")
+    def create(owner: Owner) -> Owner:
+        return owner
+
+    response = TestClient(app).post("/owners", json={"pet": "cat=bad"})
+    assert response.status_code == 422
+    assert [error["loc"] for error in response.json()["detail"]] == [
+        ["body", "pet", "function-wrap[Cat()]", "age"],
+        ["body", "pet", "function-wrap[Dog()]"],
+    ]

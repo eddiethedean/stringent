@@ -1,6 +1,6 @@
 # Migrating from 0.3.1 to 0.4.0
 
-Stringent 0.4.0 requires Python 3.11 or later. Import parsers from `stringent`. Upgrade the model definitions and their callers together.
+Stringent 0.4.0 requires Python 3.11+, Pydantic 2.5+ and formatparse 0.8.9+. Import parsers from `stringent`. Upgrade the model definitions and their callers together.
 
 ## Configure parsing where the text arrives
 
@@ -48,6 +48,12 @@ person.age
 
 On success, use `result.unwrap()` to obtain the model. On failure, `result.partial` contains unaffected raw fields. An error in a nested object excludes the entire affected input.
 
+## Update custom parsers and exception handling
+
+Implement `_parse(self, value: str)` on a `Parser` subclass. Move extraction logic into that hook and return a dictionary. The inherited `parse()` method is final. See the [custom parser example](../advanced-patterns.md#custom-parsers).
+
+Catch `PatternSyntaxError` for an invalid format or regex. Its parent is now `ParseConfigError`, and a `ValueError` handler no longer catches it. Configuration errors propagate even when a Pydantic union has another branch that accepts the input.
+
 ## Audit fallback assumptions
 
-Regexes match the entire trimmed string. Chains stop after the first successful extraction, even if validation fails. Subclass `Parser` and raise `ParseMismatch` for mismatches. Only a mismatch advances the chain. Search limits abort fallback. See [error handling](../error-handling.md) for details.
+Regexes match the entire trimmed string. Chains stop after the first successful extraction, even if validation fails. Only `ParseMismatch` advances the chain. Search limits abort fallback. See [error handling](../error-handling.md) for details.

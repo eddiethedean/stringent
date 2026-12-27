@@ -5,10 +5,6 @@ class StringentError(Exception):
     """Base class for Stringent failures."""
 
 
-class PatternSyntaxError(StringentError, ValueError):
-    """A parser definition is invalid."""
-
-
 class ParseMismatch(StringentError, ValueError):  # noqa: N818
     """The input did not match. A chain can try its next parser."""
 
@@ -21,5 +17,9 @@ class ParseConfigError(StringentError):
     """A parser configuration or return value violates the parser contract."""
 
 
+class PatternSyntaxError(ParseConfigError):
+    """A parser definition is invalid."""
+
+
 class ParseConversionError(StringentError, ValueError):
-    """A built-in parser matched input but could not convert its value."""
+    """A parser matched input but could not convert its value."""

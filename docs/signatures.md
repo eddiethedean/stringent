@@ -8,9 +8,7 @@ Match named format fields, including optional placeholders such as {city?}.
 
 `Format(pattern: str) -> None`
 
-### `parse(self, value: str) -> dict[str, Any]`
-
-Extract fields, trimming strings and omitting blank optional values.
+Inherits [`Parser.parse()`](#parser).
 
 ## `Json`
 
@@ -18,9 +16,7 @@ Decode JSON objects. Arrays and scalar values are mismatches.
 
 `Json() -> None`
 
-### `parse(self, value: str) -> dict[str, Any]`
-
-Decode a single object and preserve its JSON value types.
+Inherits [`Parser.parse()`](#parser).
 
 ## `ParsableModel`
 
@@ -36,7 +32,7 @@ A parser configuration or return value violates the parser contract.
 
 ## `ParseConversionError`
 
-A built-in parser matched input but could not convert its value.
+A parser matched input but could not convert its value.
 
 ## `ParseError`
 
@@ -68,11 +64,15 @@ Return the validated value or raise StringentError with the first diagnostic.
 
 ## `Parser`
 
-Subclass to extract named fields and use the parser in chains and Annotated.
+Implement `_parse` to extract named fields for direct calls, chains and Annotated.
 
 ### `parse(self, value: str) -> dict[str, Any]`
 
-Return extracted fields or raise ParseMismatch.
+Extract a dictionary from a string. Only ParseMismatch permits fallback.
+
+### `_parse(self, value: str) -> dict[str, Any]`
+
+Return extracted fields or raise ParseMismatch if the input does not match.
 
 ## `PatternSyntaxError`
 
@@ -84,9 +84,7 @@ Match the entire trimmed input with a regex containing named groups.
 
 `Regex(pattern: str) -> None`
 
-### `parse(self, value: str) -> dict[str, Any]`
-
-Return trimmed named captures, omitting unmatched optional groups.
+Inherits [`Parser.parse()`](#parser).
 
 ## `StringentError`
 

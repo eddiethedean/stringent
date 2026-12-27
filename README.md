@@ -16,7 +16,7 @@ Accept delimited text, JSON strings and ordinary dictionaries in the same field.
 
 ## Installation
 
-Requires Python 3.11 or later. Pip installs Pydantic 2 and formatparse automatically.
+Requires Python 3.11 or later. Pip installs Pydantic 2.5 or later and formatparse 0.8.9 or later automatically.
 
 ```bash
 python -m pip install stringent
@@ -141,6 +141,8 @@ See [parser chains](https://py-stringent.readthedocs.io/en/latest/chaining/) for
 | Collections | `list[ParsedMember]` | Validates each item independently |
 
 Import `Format`, `Json` and `Regex` from `stringent`. If a capture can be omitted, give the corresponding model field a default such as `age: int | None = None`.
+
+For a [custom parser](https://py-stringent.readthedocs.io/en/latest/advanced-patterns/#custom-parsers), subclass `Parser` and implement `_parse()`. Callers use the same `parse()` method as the built-in parsers.
 
 ## Error recovery
 

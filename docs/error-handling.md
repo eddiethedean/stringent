@@ -10,8 +10,11 @@ For a configured `ParsableModel`, the method determines how a top-level failure 
 | Invalid field | Returns raw fields | `ValidationError` | Pydantic code such as `int_parsing` |
 | Failed conversion | `ParseConversionError` | `ValidationError` | `parse_conversion` |
 | Resource limit | `ParseLimitError` | `ParseLimitError` | `parse_limit` |
+| Invalid parser configuration | `ParseConfigError` | `ParseConfigError` | Raises `ParseConfigError` |
 
 Import `ValidationError` from `pydantic` and the parser exceptions from `stringent`. Nested mismatches and conversion failures appear inside `ValidationError` with their field paths.
+
+Invalid patterns raise `PatternSyntaxError`, a subclass of `ParseConfigError`. This usually happens when you construct the parser. A configuration error raised during extraction also stops chains and Pydantic unions.
 
 ## Raising methods
 
@@ -80,6 +83,8 @@ assert Record.try_validate({"name": "Alice", "age": 30}).unwrap().age == 30
 - `partial` keeps unaffected top-level fields in a read-only mapping. Stringent snapshots mappings before user validators run. For text, it snapshots the dictionary returned by the parser. Nested objects are shared. Nested failures exclude the entire affected input. A model-wide error clears partial data. Treat partial values as unvalidated.
 - `errors` is a tuple of `ParseError` instances. Each carries a dotted `field` path, an `error` message, a `type` code and the associated `input`. An empty path identifies the whole input.
 - `unwrap()` returns the model on success and raises `StringentError` on failure.
+
+Recovery follows validation aliases back to the original input. If several fields share a parent such as `payload`, a missing or invalid child excludes all of `payload`. Changing Pydantic’s `loc_by_alias` controls how field paths are displayed. With `extra="allow"` and `loc_by_alias=False`, a typed extra may share a diagnostic path with an aliased field. If both contain the same failing object and the error cannot distinguish them, recovery excludes both inputs.
 
 A successful result requires a non-null value, empty partial data and no errors. A failed result requires at least one error and a null value. These rules also apply when Pydantic deserializes a result.
 

@@ -9,7 +9,7 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 from pydantic import BaseModel
 
-from stringent import Format, Json, ParsableModel, ParseResult, Regex
+from stringent import Format, Json, ParsableModel, ParseResult, PatternSyntaxError, Regex
 
 # Helper strategy for safe text (no control characters, no pattern-breaking chars)
 # Use only printable ASCII (32-126) excluding pattern-breaking characters
@@ -376,7 +376,7 @@ def test_regex_pattern_invalid_regex_raises_error(pattern_str: str) -> None:
         pattern = Regex(pattern_str)
         # If it's valid, check if it has named groups
         assert pattern is not None
-    except (ValueError, re.error):
+    except PatternSyntaxError:
         pass  # Expected for invalid patterns
 
 

@@ -59,6 +59,8 @@ assert address.parse("Main St, 4, London")["unit"] == "4"
 assert address.parse("Main St, , London") == {"street": "Main St", "city": "London"}
 ```
 
+Each shorter layout uses its own separators. For example, `Format("{name} | {title?} / {city?}").parse("Ada | ")` returns `{"name": "Ada"}` because the city is absent and the title is blank.
+
 **Watch for silent fallback.** A missing space can change which fields you receive. If the separator fails to match, the shorter layout can consume the entire record. A model with a default age could accept that record without reporting an error.
 
 ```python
@@ -91,4 +93,4 @@ The broad second layout also accepts `"Ada | unknown"` as a name. To report an i
 
 ## Ambiguous layouts
 
-Stringent tries the full layout first, then keeps as many fields as possible. Earlier optional positions win ties. Each retained field after the first keeps the separator immediately before it. Searches stop after 256 fallback layouts or 32,768 search steps. Use distinct separators or explicit alternatives to avoid [search limits](error-handling.md#strict-mode-and-limits).
+Stringent tries the full layout first, then keeps as many fields as possible. Earlier optional positions win ties. Each retained field after the first keeps the separator immediately before it. A numeric suffix alone cannot trigger a conversion failure. Stringent checks the full layout before converting its captures. Searches stop after 256 fallback layouts or 32,768 search steps. Use distinct separators or explicit alternatives to avoid [search limits](error-handling.md#strict-mode-and-limits).

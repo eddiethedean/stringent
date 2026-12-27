@@ -20,7 +20,7 @@ parser = Json() | Format("event={id:d}")
 assert parser.parse("event=7") == {"id": 7}
 ```
 
-Subclass `Parser` and implement `parse` to support composition and Pydantic metadata. See [custom parsers](advanced-patterns.md#custom-parsers).
+Subclass `Parser` and implement `_parse(self, value: str)` to support composition and Pydantic metadata. The inherited `parse()` method is final and checks the input and return value. See [custom parsers](advanced-patterns.md#custom-parsers).
 
 ## Pydantic integration
 
@@ -44,10 +44,10 @@ Both accept keyword-only `strict` and `context`. Set the model’s `parser` once
 | Exception | Meaning |
 | --- | --- |
 | `StringentError` | Base for Stringent exceptions. Also raised by a failed `unwrap()`. |
-| `PatternSyntaxError` | The format or regex could not be compiled, or a regex has no named captures. |
+| `PatternSyntaxError` | A `ParseConfigError` raised for invalid formats or regexes, including regexes without named captures. |
 | `ParseMismatch` | No extraction matched. This is the only fallback signal. |
-| `ParseConversionError` | A built-in parser matched but conversion failed. The chain stops. |
+| `ParseConversionError` | A parser matched but conversion failed. The chain stops. |
 | `ParseConfigError` | Invalid parser configuration or output. |
 | `ParseLimitError` | JSON nesting exceeded the decoder limit or optional matching exhausted 256 fallback layouts or 32,768 steps. |
 
-`PatternSyntaxError`, `ParseConversionError` and `ParseMismatch` also inherit from `ValueError`. Pydantic raises its own `ValidationError` when extracted fields fail validation. `try_validate` collects validation errors, conversion failures, mismatches and resource limits. Configuration errors still raise.
+`ParseConversionError` and `ParseMismatch` also inherit from `ValueError`. Catch `ParseConfigError` to handle configuration failures, including `PatternSyntaxError`. Pydantic raises its own `ValidationError` when extracted fields fail validation. `try_validate` collects validation errors, conversion failures, mismatches and resource limits. Configuration errors still raise.

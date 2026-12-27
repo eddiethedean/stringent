@@ -2,7 +2,7 @@
 
 Turn text into a validated Pydantic model. The same model can accept a dictionary from another source.
 
-Stringent requires Python 3.11 or later. Pip installs Pydantic 2 and formatparse automatically.
+Stringent requires Python 3.11 or later. Pip installs Pydantic 2.5 or later and formatparse 0.8.9 or later automatically.
 
 ```bash
 python -m pip install stringent

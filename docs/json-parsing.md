@@ -1,6 +1,6 @@
 # JSON parsing
 
-`Json()` accepts a JSON object and returns its dictionary. Arrays, primitives and malformed JSON raise `ParseMismatch`. A chain may then try another parser.
+`Json()` accepts a JSON object and returns its dictionary. Arrays, primitives and malformed JSON raise `ParseMismatch`. A chain may then try another parser. Unquoted `NaN`, `Infinity` and `-Infinity` are invalid JSON. Quoted versions remain ordinary strings.
 
 ```python
 from stringent import Format, Json, ParsableModel

@@ -6,7 +6,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 
-from stringent._cache import compile_variation
 from stringent.errors import ParseLimitError
 
 # Skip escaped braces and retain the full field syntax, including format specs.
@@ -34,21 +33,32 @@ def split_pattern(pattern: str) -> tuple[str, set[str]]:
 def strip_input(pattern: str, value: str) -> str:
     """Trim padding without trimming a separator next to a blank optional field."""
     text = value.strip()
-    # Stripping "Bob | " or reading "Bob |" should give the same blank field.
-    # Restore only the outer padding of a non-whitespace delimiter.
-    first = re.match(r"\{\w+\?\}(\s+)([^{}\s][^{}]*)\{", pattern)
-    last = re.search(r"\}([^{}]*[^{}\s])(\s+)\{\w+\?\}$", pattern)
-    if first:
-        # The backend accepts any whitespace after the delimiter. Preserve
-        # that whitespace while restoring just the padding lost on the left.
-        marker = first[2].rstrip()
-        if text.startswith(marker) and (
-            marker == first[2] or len(text) == len(marker) or text[len(marker)].isspace()
+    plan = _plan(pattern)
+    if len(plan.tokens) < 2:
+        return text
+    # Only an optional field at the edge of this layout can lose padding.
+    if not plan.prefix and plan.tokens[0][-1]:
+        sep = _literal(plan.tokens[1][0])
+        marker = sep.strip()
+        if (
+            marker
+            and text[: len(marker)].casefold() == marker.casefold()
+            and (not sep[-1].isspace() or len(text) <= len(marker) or text[len(marker)].isspace())
         ):
-            text = first[1] + text
-    if last and (text.endswith(last[1]) or text.strip() == last[1].strip()):
-        text += last[2]
+            text = sep[: len(sep) - len(sep.lstrip())] + text
+    if not plan.suffix and plan.tokens[-1][-1]:
+        sep = _literal(plan.tokens[-1][0])
+        marker = sep.rstrip()
+        if marker and (
+            text.casefold().endswith(marker.casefold())
+            or text.strip().casefold() == marker.strip().casefold()
+        ):
+            text += sep[len(marker) :]
     return text
+
+
+def _literal(separator: str) -> str:
+    return separator.replace("{{", "{").replace("}}", "}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,11 +88,12 @@ def _plan(pattern: str) -> _Plan:
         # Only unique, plain names are interchangeable. Repeated names require equality.
         plain = re.fullmatch(r"\{(\w+)\}", token)
         kind = "{}" if plain and names[plain[1]] == 1 else token
-        literal = separator.replace("{{", "{").replace("}}", "}").casefold()
+        literal = _literal(separator).casefold()
         # formatparse accepts equivalent whitespace. Only prune on a required
         # non-whitespace fragment and leave the full separator to the backend.
         literal = max(literal.split(), key=len, default="")
-        tokens.append((separator, literal, token, kind, bool(optional)))
+        # Keep the optional marker until edge padding for the candidate is known.
+        tokens.append((separator, literal, field[0], kind, bool(optional)))
         remaining[i] = int(bool(optional))
 
     for i in range(len(fields) - 1, -1, -1):
@@ -101,9 +112,9 @@ def _plan(pattern: str) -> _Plan:
     return _Plan(prefix, suffix, tuple(tokens), tuple(remaining), check)
 
 
-def possible_suffix(pattern: str, text: str) -> bool:
-    check = _plan(pattern).suffix_check
-    return check is None or "\n" in text or compile_variation(check).parse(text) is not None
+def suffix_pattern(pattern: str) -> str | None:
+    """Return a necessary suffix pattern, if all fallback layouts share one."""
+    return _plan(pattern).suffix_check
 
 
 def variations(pattern: str, value: str) -> Iterator[str]:

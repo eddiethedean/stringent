@@ -41,7 +41,7 @@ class Later(Item):
 
 
 class Custom(Parser):
-    def parse(self, value: str) -> dict[str, int]:
+    def _parse(self, value: str) -> dict[str, int]:
         return {"number": len(value)}
 
 
@@ -108,7 +108,7 @@ def test_invalid_numeric_tail_pruned_before_fallback() -> None:
     pattern = Format("{id}" + "".join(f":{i}={{x{i}?}}" for i in range(20)) + "|{last:d}")
     value = "A" + "".join(f":{i}=a" for i in range(20))
     with (
-        patch("stringent.patterns.variations", side_effect=AssertionError),
+        patch("stringent.format.variations", side_effect=AssertionError),
         pytest.raises(ParseMismatch, match="does not match"),
     ):
         pattern.parse(value + "|Z")

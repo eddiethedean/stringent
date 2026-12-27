@@ -55,7 +55,7 @@ def test_distinct_delimiters_yield_first_fallback_lazily() -> None:
     try:
         before = tracemalloc.get_traced_memory()[0]
         candidates = variations(pattern, value)
-        assert next(candidates) == pattern.replace(fields[-1], "").replace("?", "")
+        assert next(candidates) == pattern.replace(fields[-1], "")
         assert tracemalloc.get_traced_memory()[0] - before < 1_000_000
     finally:
         if not tracing:

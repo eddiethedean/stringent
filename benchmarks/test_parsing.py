@@ -1,8 +1,9 @@
 """Measure complete parsing calls, including expected failures."""
 
 import pytest
+from pydantic import AliasPath, Field
 
-from stringent import Format, ParsableModel, ParseMismatch
+from stringent import Format, ParsableModel, ParseMismatch, Parser
 
 
 class Entry(ParsableModel):
@@ -50,3 +51,30 @@ def test_integer_mismatch(benchmark):
         raise AssertionError("Expected a mismatched integer")
 
     benchmark(reject)
+
+
+class Tagged(Parser):
+    def _parse(self, value: str) -> dict[str, str]:
+        if not value.startswith("@"):
+            raise ParseMismatch("Expected a leading @")
+        return {"name": value[1:]}
+
+
+def test_custom_parser(benchmark):
+    assert benchmark(Tagged().parse, "@Ada") == {"name": "Ada"}
+
+
+def test_optional_overflow_fallback(benchmark):
+    parser = Format("prefix {name}|{tag?}|{id:d}") | Format("{text}")
+    text = "x|9223372036854775808"
+    assert benchmark(parser.parse, text) == {"text": text}
+
+
+class Aliased(ParsableModel):
+    city: str
+    id: int = Field(validation_alias=AliasPath("payload", "id"))
+
+
+def test_recovery(benchmark):
+    data = {"city": "Rome", "payload": {"id": "invalid"}}
+    assert benchmark(Aliased.try_validate, data).partial == {"city": "Rome"}

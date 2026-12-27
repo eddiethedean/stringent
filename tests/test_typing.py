@@ -1,6 +1,6 @@
 """Consumer checks run under pytest, mypy, Pyright and against the wheel."""
 
-from typing import Annotated, assert_type
+from typing import Annotated, Any, assert_type
 
 from pydantic import BaseModel, TypeAdapter
 
@@ -54,3 +54,16 @@ def test_annotated_and_parser_composition() -> None:
     parser: Parser = Regex(r"n=(?P<number>\d+)")
     combined = assert_type(Json() | parser, Parser)
     assert Entry.model_validate(combined.parse("n=3")).number == 3
+
+
+class Length(Parser):
+    def _parse(self, value: str) -> dict[str, int]:
+        return {"number": len(value)}
+
+
+def test_custom_parser_types() -> None:
+    parser = Length()
+    assert assert_type(parser.parse("abc"), dict[str, Any]) == {"number": 3}
+    chain = assert_type(Json() | parser, Parser)
+    adapter: TypeAdapter[Payload] = TypeAdapter(Annotated[Payload, chain])
+    assert assert_type(adapter.validate_python("abc"), Payload).number == 3

@@ -13,6 +13,12 @@ uv run --no-sync pyright --pythonpath .venv/bin/python
 
 The `test`, `lint`, `benchmark` and `docs` groups can also be installed separately. Update `uv.lock` with `uv lock` after changing dependencies. Use a focused regression test for each behavior change. See [documentation development](README_DOCS.md) for example directives and link checks.
 
+## Continuous integration
+
+The [CI workflow](.github/workflows/ci.yml) tests Python 3.11–3.14 on Linux and 3.14 on macOS and Windows. The Linux 3.11 job requires 95% statement coverage. Reproduce it with `uv run --no-sync pytest tests --cov=stringent --cov-report=term-missing --cov-fail-under=95`. Separate jobs check minimum dependencies, code quality, benchmarks and documentation before building and testing the distributions.
+
+Run `actionlint` from the repository root after workflow edits. Pin external actions to full commit hashes and keep their release tags in comments for Dependabot. The release workflow calls the same CI workflow and publishes the distributions it tested.
+
 ## Performance
 
 Run `uv run --no-sync pytest benchmarks --benchmark-save=baseline` before a change and `uv run --no-sync pytest benchmarks --benchmark-compare` afterwards on the same machine. CI stores JSON measurements with each run. The regression suite also checks pruning, compilation counts and memory use without imposing timing thresholds on shared runners.

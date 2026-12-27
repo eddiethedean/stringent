@@ -1,6 +1,6 @@
 # Review of the original 30 proposals
 
-Stringent provides string parsing for Pydantic. The [roadmap](ROADMAP.md) sets the direction from 0.5.0 to 1.0.0. This page records the decisions made against the [0.4.0 implementation](CHANGELOG.md).
+Stringent provides string pattern parsing for Pydantic. The [roadmap](ROADMAP.md) sets the direction from 0.5.0 to 1.0.0. This page records the decisions made against the [0.4.0 implementation](CHANGELOG.md).
 
 The numbers link to the original GitHub proposals. Their code sketches predate the current interface. Use the [API reference](docs/api-reference.md) for working syntax.
 

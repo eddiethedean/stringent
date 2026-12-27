@@ -1856,7 +1856,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "formatparse", specifier = ">=0.8.9" },
-    { name = "pydantic", specifier = ">=2.5.0" },
+    { name = "pydantic", specifier = ">=2.14.4" },
 ]
 
 [package.metadata.requires-dev]

@@ -7,18 +7,22 @@ from unittest.mock import patch
 
 import formatparse
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from stringent import Format, Json, ParsableModel, Parser, Regex
+from stringent import Format, Json, Parser, Regex
 
 
-class Item(ParsableModel):
-    parser = Json() | Format("item:{number}")
+class Item(BaseModel):
     number: int
 
 
-class Parent(ParsableModel):
-    item: Item | None
+item_pattern = Json() | Format("item:{number}")
+ParsedItem = Annotated[Item, item_pattern]
+item_adapter = TypeAdapter(ParsedItem)
+
+
+class Parent(BaseModel):
+    item: ParsedItem | None
     nested: Annotated[Item | None, Format("nested={number}")] = None
 
 
@@ -26,12 +30,12 @@ class Child(Parent):
     tag: str = "child"
 
 
-class Required(ParsableModel):
+class Required(BaseModel):
     item: Annotated[Item, Format("explicit={number}")]
 
 
-class Forward(ParsableModel):
-    item: Later
+class Forward(BaseModel):
+    item: Annotated[Later, item_pattern]
 
 
 class Later(Item):
@@ -43,7 +47,7 @@ class Custom(Parser):
         return {"number": len(value)}
 
 
-class CustomRecord(ParsableModel):
+class CustomRecord(BaseModel):
     item: Annotated[Item | None, Custom()]
 
 
@@ -53,8 +57,8 @@ def test_typed_config_and_inherited_fields() -> None:
     )
     assert Child.model_validate({"item": None, "nested": None}).item is None
     assert Child.model_validate({"item": '{"number": 2}'}).item == Item(number=2)
-    assert Item.model_validate("item:4") == Item.model_validate('{"number":4}')
-    assert Item.model_validate(Format("n={number}").parse("n=4")) == Item(number=4)
+    assert item_adapter.validate_python("item:4") == item_adapter.validate_python('{"number":4}')
+    assert item_adapter.validate_python(Format("n={number}").parse("n=4")) == Item(number=4)
     assert "parser" not in Item.model_fields
 
 

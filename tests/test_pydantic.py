@@ -19,8 +19,8 @@ from pydantic import (
 )
 from typing_extensions import TypeAliasType
 
-from stringent import Format, Json, ParsableModel, ParseConfigError
-from tests.sample_models import Item
+from stringent import Format, Json, ParseConfigError
+from tests.sample_models import Item, ParsedItem, item_pattern
 
 
 class Person(BaseModel):
@@ -79,12 +79,12 @@ def test_input_schema_is_distinct_from_output() -> None:
     assert {"type": "string"} in items["anyOf"]
     assert schema["$defs"]["Person"]["type"] == "object"
     output = Team.model_json_schema(mode="serialization")
-    assert "anyOf" not in output["properties"]["members"]["items"]
+    assert output["properties"]["members"]["items"] == {"$ref": "#/$defs/Person"}
     assert "anyOf" not in Person.model_json_schema()
 
 
 class Box(BaseModel):
-    item: Item
+    item: ParsedItem
 
 
 @pytest.mark.parametrize("data", [{"id": "7"}, "id=7", '{"id":"7"}'])
@@ -106,40 +106,43 @@ def test_context_and_single_validation() -> None:
             return value
 
     class Container(BaseModel):
-        items: list[Checked]
+        items: list[Annotated[Checked, item_pattern]]
 
     context = {"scope": "private"}
     Container.model_validate({"items": ["id=3"]}, context=context)
-    Checked.model_validate("id=4", context=context)
-    TypeAdapter(Checked).validate_python("id=5", context=context)
+    TypeAdapter(Annotated[Checked, item_pattern]).validate_python("id=4", context=context)
+    TypeAdapter(Annotated[Checked, item_pattern]).validate_json('"id=5"', context=context)
     assert seen == [context] * 3
 
 
-def test_model_parser_exposes_both_representations() -> None:
-    schema = Item.model_json_schema()
-    assert {s["type"] for s in schema["anyOf"]} == {"object", "string"}
-    assert Item.model_json_schema(mode="serialization")["type"] == "object"
+def test_parsed_type_exposes_both_representations() -> None:
+    item_adapter = TypeAdapter(ParsedItem)
+    schema = item_adapter.json_schema()
+    assert {"type": "string"} in schema["anyOf"]
+    assert schema["$defs"]["Item"]["type"] == "object"
+    assert item_adapter.json_schema(mode="serialization")["type"] == "object"
     for text in ("id=7", '{"id":7}'):
         expected = Item(id=7)
-        assert Item.model_validate(text) == expected
-        assert TypeAdapter(list[Item]).validate_python([text]) == [expected]
+        assert item_adapter.validate_python(text) == expected
+        assert TypeAdapter(list[ParsedItem]).validate_python([text]) == [expected]
     with pytest.raises(ValidationError) as caught:
-        Item.model_validate("id=7", strict=True)
+        item_adapter.validate_python("id=7", strict=True)
     assert caught.value.errors()[0]["type"] == "int_type"
-    assert Item.model_validate(Format("id={id:d}").parse("id=7"), strict=True).id == 7
+    assert item_adapter.validate_python(Format("id={id:d}").parse("id=7"), strict=True).id == 7
 
 
 def test_validation_failure_cannot_select_another_parser() -> None:
-    class Name(ParsableModel):
-        parser = Json() | Format("{name}")
+    class Name(BaseModel):
         name: str
 
-    class Record(ParsableModel):
-        person: Name
+    name_adapter = TypeAdapter(Annotated[Name, Json() | Format("{name}")])
+
+    class Record(BaseModel):
+        person: Annotated[Name, Json() | Format("{name}")]
 
     payload = '{"name":[]}'
     with pytest.raises(ValidationError):
-        Name.model_validate(payload)
+        name_adapter.validate_python(payload)
     with pytest.raises(ValidationError) as caught:
         Record.model_validate({"person": payload})
     error = caught.value.errors()[0]
@@ -147,7 +150,7 @@ def test_validation_failure_cannot_select_another_parser() -> None:
     assert error["type"] == "string_type"
 
 
-def test_metadata_precedes_model_parser_without_implicit_fallback() -> None:
+def test_distinct_annotations_do_not_share_patterns() -> None:
     class Explicit(BaseModel):
         item: Annotated[Item, Format("override={id}")]
 
@@ -161,7 +164,7 @@ def test_typed_pattern_field() -> None:
     class Info(BaseModel):
         age: int
 
-    class Record(ParsableModel):
+    class Record(BaseModel):
         info: Annotated[Info, Format("age={age}") | Format("{age}")]
 
     record = Record.model_validate({"info": "age=30"})
@@ -170,16 +173,15 @@ def test_typed_pattern_field() -> None:
 
 
 def test_recursive_model_schema_exposes_text_only_on_input() -> None:
-    class Node(ParsableModel):
-        parser = Json()
+    class Node(BaseModel):
         name: str
-        child: "Node | None" = None
+        child: Annotated["Node", Json()] | None = None
 
     schema = Node.model_json_schema()["$defs"]["Node"]
-    assert {branch["type"] for branch in schema["anyOf"]} == {"object", "string"}
+    assert {"type": "string"} in schema["properties"]["child"]["anyOf"]
     output = Node.model_json_schema(mode="serialization")["$defs"]["Node"]
     assert output["type"] == "object"
-    assert "anyOf" not in output
+    assert {"type": "string"} not in output["properties"]["child"]["anyOf"]
 
 
 Count = TypeAliasType("Count", int)
@@ -204,15 +206,17 @@ class NativeEvent(BaseModel):
     uid: UUID
 
 
-class EventFields(ParsableModel):
+class EventFields(BaseModel):
     day: date
     timestamp: datetime
     uid: UUID
 
 
 class ParsedEvent(EventFields):
-    parser = Json()
     model_config = ConfigDict(validate_assignment=True)
+
+
+parsed_event_adapter = TypeAdapter(Annotated[ParsedEvent, Json()])
 
 
 @pytest.mark.parametrize("strict", [True, False])
@@ -224,10 +228,10 @@ def test_json_validation_matches_native_model(strict: bool) -> None:
     }
     raw = json.dumps(data)
     expected = NativeEvent.model_validate_json(raw, strict=strict).model_dump()
-    assert ParsedEvent.model_validate_json(raw, strict=strict).model_dump() == expected
+    assert parsed_event_adapter.validate_json(raw, strict=strict).model_dump() == expected
     for adapter in (
         TypeAdapter(list[EventFields]),
-        TypeAdapter(list[ParsedEvent]),
+        TypeAdapter(list[Annotated[ParsedEvent, Json()]]),
         TypeAdapter(list[Annotated[NativeEvent, Json()]]),
     ):
         assert adapter.validate_json(json.dumps([data]), strict=strict)[0].model_dump() == expected
@@ -241,7 +245,7 @@ def test_json_validation_matches_native_model(strict: bool) -> None:
             adapter.validate_json(invalid, strict=strict)
         assert parsed.value.errors() == native.value.errors()
 
-    event = ParsedEvent.model_validate_json(json.dumps(raw))
+    event = parsed_event_adapter.validate_json(json.dumps(raw))
     event.day = date(2024, 2, 3)
     assert event.day == date(2024, 2, 3)
     with pytest.raises(ValidationError):
@@ -249,13 +253,14 @@ def test_json_validation_matches_native_model(strict: bool) -> None:
 
 
 def test_json_string_preserves_native_unconstrained_captures() -> None:
-    class Entry(ParsableModel):
-        parser = Format("{timestamp:ti}")
+    class Entry(BaseModel):
         timestamp: Any
+
+    entry_adapter = TypeAdapter(Annotated[Entry, Format("{timestamp:ti}")])
 
     raw = '"2024-01-01"'
     adapter = TypeAdapter(Annotated[dict[str, Any], Format("{timestamp:ti}")])
-    assert Entry.model_validate_json(raw).timestamp == datetime(2024, 1, 1)
+    assert entry_adapter.validate_json(raw).timestamp == datetime(2024, 1, 1)
     assert adapter.validate_json(raw)["timestamp"] == datetime(2024, 1, 1)
-    field = Entry.model_json_schema()["anyOf"][0]["properties"]["timestamp"]
+    field = Entry.model_json_schema()["properties"]["timestamp"]
     assert "contentMediaType" not in field

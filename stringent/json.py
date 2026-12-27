@@ -1,33 +1,34 @@
-"""JSON object extraction."""
+"""JSON object extraction for mixed-format parser chains."""
 
-import json
 from dataclasses import dataclass
-from typing import Any, Never
+from typing import Any
+
+from pydantic_core import from_json
 
 from stringent.errors import ParseConversionError, ParseLimitError, ParseMismatch
 from stringent.parser import Parser
 
 
-def _reject_constant(token: str) -> Never:
-    raise ParseMismatch(f"Invalid JSON constant: {token}")
-
-
 @dataclass(frozen=True, slots=True)
 class Json(Parser):
-    """Decode JSON objects. Arrays and scalar values are mismatches."""
+    """Extract a JSON object before trying other text patterns."""
 
     def _parse(self, value: str) -> dict[str, Any]:
-        """Decode a single object and preserve its JSON value types."""
         try:
-            data = json.loads(value, parse_constant=_reject_constant)
-        except ParseMismatch:
-            raise
-        except json.JSONDecodeError as exc:
+            data = from_json(value, allow_inf_nan=False)
+        except ValueError as exc:
+            # pydantic-core reports syntax, numeric and nesting failures through
+            # ValueError. Match the reason independently of the line and column.
+            reason = str(exc).partition(" at line ")[0]
+            if reason == "recursion limit exceeded":
+                raise ParseLimitError("JSON nesting limit exceeded") from exc
+            if reason == "number out of range":
+                raise ParseConversionError(str(exc)) from exc
             raise ParseMismatch(f"Invalid JSON string: {exc}") from exc
-        except RecursionError as exc:
-            raise ParseLimitError("JSON nesting limit exceeded") from exc
-        except (ValueError, OverflowError) as exc:
-            raise ParseConversionError(str(exc)) from exc
+        except TypeError as exc:
+            # A Python str containing an unpaired surrogate cannot be UTF-8 encoded.
+            # Parser.parse has already checked that the input is a string.
+            raise ParseMismatch("Invalid JSON string encoding") from exc
         if not isinstance(data, dict):
             raise ParseMismatch("JSON value must be an object")
         return data

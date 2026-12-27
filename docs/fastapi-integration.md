@@ -8,13 +8,15 @@ python -m pip install "fastapi>=0.169.0" "httpx2>=2"
 
 ## Accept mixed input
 
+FastAPI decodes the request body. A member can be a delimited string or an object. Only the string needs a pattern. Use [JSON composition](json-parsing.md#mixed-format-records) if individual members can also be JSON-encoded strings.
+
 ```python
 from typing import Annotated
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from stringent import Format, Json
+from stringent import Format
 
 
 class Person(BaseModel):
@@ -23,7 +25,7 @@ class Person(BaseModel):
 
 
 class Team(BaseModel):
-    members: list[Annotated[Person, Json() | Format("{name} | {age}")]]
+    members: list[Annotated[Person, Format("{name} | {age}")]]
 
 
 app = FastAPI()

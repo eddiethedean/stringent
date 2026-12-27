@@ -12,15 +12,11 @@ Inherits [`Parser.parse()`](#parser).
 
 ## `Json`
 
-Decode JSON objects. Arrays and scalar values are mismatches.
+Extract a JSON object before trying other text patterns.
 
 `Json() -> None`
 
 Inherits [`Parser.parse()`](#parser).
-
-## `ParsableModel`
-
-Set parser on a subclass to accept strings wherever Pydantic validates this model.
 
 ## `ParseConfigError`
 

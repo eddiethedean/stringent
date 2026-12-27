@@ -8,15 +8,15 @@
 [![Documentation status](https://readthedocs.org/projects/py-stringent/badge/?version=latest)](https://py-stringent.readthedocs.io/en/latest/)
 [![MIT license](https://img.shields.io/badge/license-MIT-yellow)](https://github.com/eddiethedean/stringent/blob/main/LICENSE)
 
-**String parsing for Pydantic.**
+**String pattern parsing for Pydantic.**
 
-Turn strings into validated Pydantic models using format patterns, regular expressions, and JSON. Compose parsers, handle optional fields, and get Pydantic errors at the field that failed.
+Turn strings into validated Pydantic models using format patterns and regular expressions. Compose parsers, handle optional fields, and preserve Pydantic’s validation errors.
 
 `"Alice | 30 | London"` → `Person(name='Alice', age=30, city='London')`
 
 ## Installation
 
-Requires Python 3.11 or later. Pip installs Pydantic 2.5 or later and formatparse 0.8.9 or later automatically.
+Requires Python 3.11 or later. Pip installs Pydantic 2.14.4 or later and formatparse 0.8.9 or later automatically.
 
 ```bash
 python -m pip install stringent
@@ -24,21 +24,25 @@ python -m pip install stringent
 
 ## Quick start
 
-Declare the format once on the model. Pydantic’s `model_validate()` then accepts both strings and dictionaries, and you can reuse the model in lists and API requests.
+Attach a format to an ordinary Pydantic model with `Annotated`. Reuse the same type in lists, API requests or a standalone `TypeAdapter`.
 
 ```python
-from stringent import Format, ParsableModel
+from typing import Annotated
+from pydantic import BaseModel, TypeAdapter
+from stringent import Format
 
 
-class Person(ParsableModel):
-    parser = Format("{name} | {age} | {city}")
+class Person(BaseModel):
     name: str
     age: int
     city: str
 
 
-person = Person.model_validate("Alice | 30 | London")
-assert person == Person.model_validate({"name": "Alice", "age": 30, "city": "London"})
+ParsedPerson = Annotated[Person, Format("{name} | {age} | {city}")]
+person_adapter = TypeAdapter(ParsedPerson)
+
+person = person_adapter.validate_python("Alice | 30 | London")
+assert person == person_adapter.validate_python({"name": "Alice", "age": 30, "city": "London"})
 print(repr(person))
 ```
 
@@ -52,10 +56,12 @@ Person(name='Alice', age=30, city='London')
 | Task | Start with |
 | --- | --- |
 | Extract a dictionary | `Format(pattern).parse(text)` |
-| Accept text wherever a model is validated | `ParsableModel` with a class-level `parser`, then `Person.model_validate(data)` |
+| Validate a standalone record | `TypeAdapter(ParsedPerson).validate_python(data)` |
 | Parse one field on an existing model | `Annotated[Member, Format(pattern)]` |
 | Validate a list without a wrapper model | `TypeAdapter(list[ParsedMember]).validate_python(rows)` |
-| Accept several formats | `Json() \| Format(pattern)` |
+| Accept several text formats | `Format(first) \| Format(second)` |
+| Decode a JSON-encoded field | Pydantic’s `Json[T]` |
+| Accept JSON object strings and text patterns together | Stringent’s `Json() \| Format(pattern)` |
 | Inspect validation errors | Catch Pydantic’s `ValidationError` and call `exc.errors()` |
 | Validate a complete JSON document | Pydantic’s `model_validate_json` |
 
@@ -85,7 +91,7 @@ If you only need to split one record, `parse`, `formatparse`, or Python’s `re`
 
 Stringent also includes strings in the generated input schema for parsed models and fields. Pydantic’s `ValidationError` preserves field names and list indices when validation fails.
 
-For example, a team can receive delimited records, JSON strings, and dictionaries in the same list. Declare the accepted formats once on the member type. If the second member has an invalid age, Pydantic identifies `members.1.age`.
+For example, a team can receive pipe-delimited records, comma-delimited records, and dictionaries in the same list. Declare the accepted formats once on the member type. If the second member has an invalid age, Pydantic identifies `members.1.age`.
 
 ## Working with existing Pydantic models
 
@@ -95,7 +101,7 @@ Keep your existing `BaseModel` classes. Use `Annotated` to attach a parser only 
 from typing import Annotated
 
 from pydantic import BaseModel
-from stringent import Format, Json
+from stringent import Format
 
 
 class Member(BaseModel):
@@ -103,7 +109,8 @@ class Member(BaseModel):
     age: int
 
 
-ParsedMember = Annotated[Member, Json() | Format("{name} | {age}")]
+member_pattern = Format("{name} | {age}") | Format("{name}, {age}")
+ParsedMember = Annotated[Member, member_pattern]
 
 
 class Team(BaseModel):
@@ -114,7 +121,7 @@ team = Team.model_validate(
     {
         "members": [
             "Alice | 30",
-            '{"name": "Bob", "age": 25}',
+            "Bob, 25",
             {"name": "Charlie", "age": 35},
         ]
     }
@@ -131,7 +138,7 @@ print([member.age for member in team.members])
 
 The `|` between parsers tries them from left to right. The `|` inside the format string is a literal delimiter. Dictionaries go straight to Pydantic.
 
-The first successful extraction wins. Once `Json()` extracts Bob’s data, an invalid age produces a validation error. Stringent won’t retry the record as delimited text.
+The first successful extraction wins. If Bob’s age is invalid, Pydantic reports the field error and Stringent stops trying alternatives.
 
 **Continue with `Team` from “Working with existing Pydantic models”.**
 
@@ -139,7 +146,7 @@ The first successful extraction wins. Once `Json()` extracts Bob’s data, an in
 from pydantic import ValidationError
 
 try:
-    Team.model_validate({"members": ["Alice | 30", '{"name": "Bob", "age": "unknown"}']})
+    Team.model_validate({"members": ["Alice | 30", "Bob, unknown"]})
 except ValidationError as exc:
     assert exc.errors()[0]["loc"] == ("members", 1, "age")
 else:
@@ -147,6 +154,27 @@ else:
 ```
 
 See [parser chains](https://py-stringent.readthedocs.io/en/latest/chaining/) for fallback rules and [best practices](https://py-stringent.readthedocs.io/en/latest/user-guides/best-practices/) for ordering parsers.
+
+## Where JSON fits
+
+For a complete JSON document, use `Model.model_validate_json()` or `TypeAdapter.validate_json()`. For a field that always contains encoded JSON, use `pydantic.Json[T]`. Both use Pydantic’s JSON validation rules.
+
+Use `stringent.Json()` in a chain when the same string could contain a JSON object or a text record. It extracts a dictionary for Pydantic to validate as Python input.
+
+**Continue with `Member` and `member_pattern` from “Working with existing Pydantic models”.**
+
+```python
+from pydantic import TypeAdapter
+from stringent import Json
+
+MixedMember = Annotated[Member, Json() | member_pattern]
+members = TypeAdapter(list[MixedMember]).validate_python(['{"name":"Ada","age":31}', "Bob, 25"])
+assert [member.age for member in members] == [31, 25]
+```
+
+For text records inside JSON, set extra-field and alias rules on the record model. Per-call `extra`, `by_alias` and `by_name` apply to structured objects and simple text records. Text records with dates or custom validators use the model’s settings. See [validation options](https://py-stringent.readthedocs.io/en/latest/json-parsing/#validation-options).
+
+See [JSON with Pydantic](https://py-stringent.readthedocs.io/en/latest/json-parsing/) for strict validation and nested examples.
 
 ## Parser reference
 
@@ -158,7 +186,7 @@ See [parser chains](https://py-stringent.readthedocs.io/en/latest/chaining/) for
 | JSON objects | `Json()` | Decodes a JSON object string |
 | Regular expressions | `Regex(r"id=(?P<id>\d+)")` | Matches the entire trimmed input |
 | Multiple formats | `Json() \| Format("{name}, {age}")` | Tries JSON first |
-| Reusable types | `Annotated[Member, Json()]` | Parses a field before validation |
+| Reusable types | `Annotated[Member, member_pattern]` | Parses a field before validation |
 | Collections | `list[ParsedMember]` | Validates each item independently |
 
 Import `Format`, `Json` and `Regex` from `stringent`. If a capture can be omitted, give the corresponding model field a default such as `age: int | None = None`.
@@ -169,7 +197,7 @@ For a [custom parser](https://py-stringent.readthedocs.io/en/latest/advanced-pat
 
 For a batch, validate one row at a time and catch Pydantic’s `ValidationError`. The application decides whether to skip a row, store it for inspection, or stop processing.
 
-**Continue with `Person` from “Quick start”.**
+**Continue with `person_adapter` from “Quick start”.**
 
 ```python
 from pydantic import ValidationError
@@ -178,7 +206,7 @@ rows = ["Alice | invalid | London", "Bob | 25 | Paris"]
 people = []
 for line, row in enumerate(rows, start=1):
     try:
-        people.append(Person.model_validate(row))
+        people.append(person_adapter.validate_python(row))
     except ValidationError as exc:
         for issue in exc.errors():
             print(line, issue["loc"], issue["type"])

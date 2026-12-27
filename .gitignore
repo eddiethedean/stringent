@@ -75,3 +75,4 @@ Thumbs.db
 .benchmarks/
 benchmarks.json
 .zensical/
+mutants/

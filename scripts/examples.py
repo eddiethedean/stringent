@@ -1,16 +1,14 @@
 """Execute documented Python in page order, with explicit exceptions and output checks."""
 
 import io
-import re
 from contextlib import redirect_stdout
 from dataclasses import dataclass
 from pathlib import Path
 
+from markdown_it import MarkdownIt
+
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
-BLOCK = re.compile(
-    r"^```python\n(.*?)^```[ \t]*$(?:\n+\*\*Output:\*\*\n```\n(.*?)^```)?", re.S | re.M
-)
 
 
 @dataclass(frozen=True)
@@ -22,16 +20,28 @@ class Example:
 
 
 def examples(page: Path) -> list[Example]:
-    content = page.read_text()
-    return [
-        Example(
-            m[1].strip(),
-            content.count("\n", 0, m.start()) + 1,
-            m[2],
-            content[: m.start()].rstrip().split("\n")[-1].startswith("**Continue with "),
+    tokens = [t for t in MarkdownIt().parse(page.read_text()) if t.type in {"inline", "fence"}]
+    blocks = []
+    for i, token in enumerate(tokens):
+        if token.type != "fence" or token.info.strip() != "python":
+            continue
+        assert token.map is not None
+        continuation = (
+            i > 0
+            and tokens[i - 1].type == "inline"
+            and tokens[i - 1].content.startswith("**Continue with ")
         )
-        for m in BLOCK.finditer(content)
-    ]
+        expected = None
+        if (
+            i + 1 < len(tokens)
+            and tokens[i + 1].type == "inline"
+            and tokens[i + 1].content == "**Output:**"
+        ):
+            if i + 2 >= len(tokens) or tokens[i + 2].type != "fence" or tokens[i + 2].info.strip():
+                raise AssertionError(f"{page}:{token.map[0] + 1}: expected a plain output fence")
+            expected = tokens[i + 2].content
+        blocks.append(Example(token.content.rstrip(), token.map[0] + 1, expected, continuation))
+    return blocks
 
 
 def run(page: Path, *, standalone: bool = False) -> list[dict[str, object]]:
@@ -41,7 +51,7 @@ def run(page: Path, *, standalone: bool = False) -> list[dict[str, object]]:
         if standalone and block.continuation:
             continue
         code = block.code
-        directive = code.splitlines()[0]
+        directive = code.partition("\n")[0]
         if directive.startswith("# example: skip "):
             continue
         namespace = {} if standalone or directive == "# example: isolated" else shared

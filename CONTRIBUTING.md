@@ -27,11 +27,22 @@ uv run --no-sync python -m scripts.check_mutations
 
 The mutation check runs focused tests on an unchanged temporary copy, then introduces one known regression at a time. Each regression must make its target test fail. When refactoring a targeted line, update the corresponding source fragment and test selector in [the mutation checks](scripts/check_mutations.py).
 
+For exploratory mutation testing on Linux or macOS, run a module at a time. The configuration skips the documentation and CI tooling tests in the temporary copy.
+
+```bash
+uv run --locked --group test --with mutmut==3.10.0 mutmut run --max-children 1 'stringent.regex*'
+uv run --locked --group test --with mutmut==3.10.0 mutmut results
+```
+
+Inspect survivors for missing assertions. The regex trial exposed missing checks for the original compilation error and the pattern in a mismatch. Keep the targeted CI checks for faults such as returning a fabricated field for an empty JSON object. Generated mutations do not guarantee those specific changes.
+
 Run `actionlint` from the repository root after workflow edits. Pin external actions to full commit hashes and keep their release tags in comments for Dependabot. The release workflow calls the same CI workflow and publishes the distributions it tested.
 
 ## Performance
 
 Run `uv run --no-sync pytest benchmarks --benchmark-save=baseline` before a change and `uv run --no-sync pytest benchmarks --benchmark-compare` afterwards on the same machine. CI stores JSON measurements with each run. The regression suite also checks pruning, compilation counts and memory use without imposing timing thresholds on shared runners.
+
+Run `pytest benchmarks/test_integration.py --benchmark-json=integration.json` to compare native validation, extraction and mixed batches. The large mapping cases include a separate `peak_python_bytes` sample of Python allocations in the benchmark metadata. This excludes native decoder allocations.
 
 ## Packaging and release
 

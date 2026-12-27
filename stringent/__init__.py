@@ -1,4 +1,4 @@
-"""Composable string parsers for Pydantic models and Annotated types."""
+"""String pattern parsing for Pydantic."""
 
 from importlib.metadata import PackageNotFoundError, version
 
@@ -12,14 +12,12 @@ from stringent.errors import (
 )
 from stringent.format import Format
 from stringent.json import Json
-from stringent.models import ParsableModel
 from stringent.parser import Parser
 from stringent.regex import Regex
 
 __all__ = [
     "Format",
     "Json",
-    "ParsableModel",
     "ParseConfigError",
     "ParseConversionError",
     "ParseLimitError",

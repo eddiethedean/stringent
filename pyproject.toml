@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "stringent"
 version = "0.4.0"
-description = "Parse strings into validated Pydantic models using composable format, regex, and JSON parsers."
+description = "String pattern parsing for Pydantic with composable format strings and regular expressions."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [
     {name = "Odos Matthews", email = "odosmatthews@gmail.com"}
 ]
-keywords = ["pydantic", "parsing", "string-parsing", "formatparse", "regex", "json", "validation"]
+keywords = ["pydantic", "parsing", "string-parsing", "pattern-matching", "formatparse", "regex", "validation"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -25,7 +25,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "pydantic>=2.5.0",
+    "pydantic>=2.14.4",
     "formatparse>=0.8.9",
 ]
 
@@ -120,3 +120,7 @@ module = [
 ]
 disallow_untyped_defs = false
 
+
+[tool.mutmut]
+source_paths = ["stringent/"]
+pytest_add_cli_args_test_selection = ["tests", "--ignore=tests/test_documentation.py", "--ignore=tests/test_ci.py"]

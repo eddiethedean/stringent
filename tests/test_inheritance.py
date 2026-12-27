@@ -1,13 +1,15 @@
 from typing import Annotated
 
-from stringent import Format, ParsableModel
+from pydantic import BaseModel
+
+from stringent import Format
 from tests.sample_models import Info
 
 
 def test_parse_pattern_inheritance() -> None:
     """Test that parse patterns are inherited from parent classes."""
 
-    class BaseRecord(ParsableModel):
+    class BaseRecord(BaseModel):
         info: Annotated[Info, Format("{name} | {age} | {city}")]
 
     class DerivedRecord(BaseRecord):
@@ -25,7 +27,7 @@ def test_parse_pattern_inheritance() -> None:
 def test_parse_pattern_override() -> None:
     """Test that child classes can override parent parse patterns."""
 
-    class BaseRecord(ParsableModel):
+    class BaseRecord(BaseModel):
         info: Annotated[Info, Format("{name} | {age} | {city}")]
 
     class DerivedRecord(BaseRecord):

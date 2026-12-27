@@ -4,11 +4,10 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Never, final
 
-from pydantic import GetCoreSchemaHandler, GetJsonSchemaHandler
-from pydantic.json_schema import JsonSchemaValue
+from pydantic import GetCoreSchemaHandler
 from pydantic_core import core_schema
 
-from stringent._pydantic import input_schema, parser_schema
+from stringent._pydantic import parser_schema
 from stringent.errors import ParseConfigError, ParseMismatch
 
 
@@ -52,11 +51,6 @@ class Parser(ABC):
         self, source_type: Any, handler: GetCoreSchemaHandler
     ) -> core_schema.CoreSchema:
         return parser_schema(self, source_type, handler)
-
-    def __get_pydantic_json_schema__(
-        self, schema: core_schema.CoreSchema, handler: GetJsonSchemaHandler
-    ) -> JsonSchemaValue:
-        return input_schema(handler(schema), handler)
 
 
 @dataclass(frozen=True, slots=True)

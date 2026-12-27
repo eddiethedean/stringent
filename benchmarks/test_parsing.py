@@ -1,19 +1,21 @@
 """Measure complete parsing calls, including expected failures."""
 
+from typing import Annotated
+
 import pytest
-from pydantic import AliasPath, Field, ValidationError
+from pydantic import AliasPath, BaseModel, Field, TypeAdapter, ValidationError
 
-from stringent import Format, ParsableModel, ParseMismatch, Parser
+from stringent import Format, ParseMismatch, Parser
 
 
-class Entry(ParsableModel):
-    parser = Format("{id:d} | {city}")
+class Entry(BaseModel):
     id: int
     city: str
 
 
 def test_model(benchmark):
-    assert benchmark(Entry.model_validate, "7 | Rome") == Entry(id=7, city="Rome")
+    validate = TypeAdapter(Annotated[Entry, Format("{id:d} | {city}")]).validate_python
+    assert benchmark(validate, "7 | Rome") == Entry(id=7, city="Rome")
 
 
 @pytest.mark.parametrize("count", [6, 10, 20])
@@ -70,7 +72,7 @@ def test_optional_overflow_fallback(benchmark):
     assert benchmark(parser.parse, text) == {"text": text}
 
 
-class Aliased(ParsableModel):
+class Aliased(BaseModel):
     city: str
     id: int = Field(validation_alias=AliasPath("payload", "id"))
 

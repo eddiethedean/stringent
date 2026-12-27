@@ -4,17 +4,18 @@ import sys
 import tomllib
 from datetime import datetime
 from pathlib import Path
+from typing import Annotated
 
 import pytest
 from markdown_it import MarkdownIt
-from pydantic import ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from scripts.check_links import DOCS, REPO, check, check_site, destinations
 from scripts.examples import PAGES, ROOT, examples, run
 from scripts.reference import render
 from stringent import (
     Format,
-    ParsableModel,
+    Json,
     ParseConversionError,
     ParseLimitError,
     ParseMismatch,
@@ -59,7 +60,7 @@ def test_regex_comparison_includes_padded_input() -> None:
     assert any(
         '" AB-007 "' in block.code
         and "string_pattern_mismatch" in block.code
-        and "Part.model_validate" in block.code
+        and "part_adapter.validate_python" in block.code
         for block in blocks
     )
 
@@ -164,7 +165,7 @@ def test_readme_parser_table() -> None:
         """.parse('{"name":"Ada"}') == {"name":"Ada"}""",
         '.parse("id=42") == {"id":"42"}',
         '.parse("Ada, 31")["name"] == "Ada"',
-        " == Annotated[Member, Json()]",
+        " == Annotated[Member, member_pattern]",
         " == list[ParsedMember]",
     ]
     for expression, check_result in zip(expressions, checks, strict=True):
@@ -214,8 +215,8 @@ def test_docs_navigation_and_onboarding() -> None:
     for path in paths[:2]:
         page = ROOT / "docs" / path
         first = examples(page)[0]
-        assert "ParsableModel" in first.code and first.expected
-        assert "TypeAdapter" not in first.code
+        assert "Annotated" in first.code and first.expected
+        assert "TypeAdapter" in first.code
     assert "pip install fastapi stringent" not in (ROOT / "docs/fastapi-integration.md").read_text()
 
 
@@ -280,7 +281,10 @@ def test_release_installation_and_interface_guidance() -> None:
         (Format("{age} years"), "unknown", ParseMismatch, "parse_mismatch"),
         (Format("{age}"), "unknown", ValidationError, "int_parsing"),
         (Format("{age:ti}"), "2024-02-31", ParseConversionError, "parse_conversion"),
-        # Use Stringent's search budget. JSON nesting limits vary by interpreter.
+        (Json(), "[]", ParseMismatch, "parse_mismatch"),
+        (Json(), "{broken", ParseMismatch, "parse_mismatch"),
+        (Json(), '{"n":' + "9" * 5000 + "}", ParseConversionError, "parse_conversion"),
+        (Json(), "[" * 250 + "]" * 250, ParseLimitError, "ParseLimitError"),
         (
             Format("{id}" + "".join(f":{i}={{x{i}?}}" for i in range(14)) + "|{last}!"),
             "A" + "".join(f":{i}=a" for i in range(14)) + "|Z",
@@ -294,9 +298,10 @@ def test_documented_failure_matrix(
 ) -> None:
     pattern = parser
 
-    class Record(ParsableModel):
-        parser = pattern
+    class Record(BaseModel):
         age: int
+
+    record_adapter = TypeAdapter(Annotated[Record, pattern])
 
     if exception is ValidationError:
         assert parser.parse(text) == {"age": text}
@@ -305,10 +310,10 @@ def test_documented_failure_matrix(
             parser.parse(text)
     if exception is ParseLimitError:
         with pytest.raises(ParseLimitError):
-            Record.model_validate(text)
+            record_adapter.validate_python(text)
     else:
         with pytest.raises(ValidationError) as caught:
-            Record.model_validate(text)
+            record_adapter.validate_python(text)
         assert caught.value.errors()[0]["type"] == code
     matrix = (ROOT / "docs/error-handling.md").read_text().split("## Validation errors")[0]
     assert any(code in line and exception.__name__ in line for line in matrix.splitlines())
@@ -343,6 +348,7 @@ def test_docs_teach_only_current_api(page: Path) -> None:
         "model_validate_with_recovery",
         "ParsePattern",
         "JsonParsableModel",
+        "ParsableModel",
         "_model_parse_pattern",
         "Chain(",
         "parser=",
@@ -370,3 +376,56 @@ def test_fastapi_union_error_locations() -> None:
         ["body", "pet", "Cat", "age"],
         ["body", "pet", "Dog"],
     ]
+
+
+def test_json_guidance_and_package_positioning() -> None:
+    metadata = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    assert "String pattern parsing for Pydantic" in metadata["description"]
+    assert "pydantic>=2.14.4" in metadata["dependencies"]
+    for relative in ("README.md", "docs/index.md", "docs/getting-started.md"):
+        assert "Pydantic 2.14.4 or later" in (ROOT / relative).read_text()
+    for relative in ("README.md", "docs/index.md", "ROADMAP.md"):
+        assert "String pattern parsing for Pydantic." in (ROOT / relative).read_text()
+    readme = (ROOT / "README.md").read_text()
+    assert readme.index("Format(first)") < readme.index("Json()")
+    assert DOCS + "json-parsing/" in destinations(readme)
+    code = "\n".join(block.code for block in examples(ROOT / "docs/json-parsing.md"))
+    for expression in ("model_validate_json(", "pydantic.Json[", "Json() | Format(", "strict=True"):
+        assert expression in code
+
+
+def test_markdown_fences_preserve_locations_and_page_state(tmp_path: Path) -> None:
+    page = tmp_path / "fences.md"
+    page.write_text("""````markdown
+```python
+raise RuntimeError
+```
+````
+
+~~~python
+value = 7
+~~~
+
+**Continue with the value above.**
+
+````python
+print(value)
+````
+
+**Output:**
+
+~~~
+7
+~~~
+""")
+    assert run(page) == [{"line": 7, "stdout": ""}, {"line": 13, "stdout": "7"}]
+    assert run(page, standalone=True) == [{"line": 7, "stdout": ""}]
+    assert examples(page)[1].expected == "7\n"
+
+
+@pytest.mark.parametrize("invalid", ["missing", "```python\npass\n```"])
+def test_documented_output_needs_a_plain_fence(tmp_path: Path, invalid: str) -> None:
+    page = tmp_path / "output.md"
+    page.write_text(f"~~~python\nprint(1)\n~~~\n\n**Output:**\n\n{invalid}")
+    with pytest.raises(AssertionError, match=r"output\.md:1: expected"):
+        run(page)

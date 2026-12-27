@@ -1,6 +1,6 @@
 [project]
 site_name = "Stringent"
-site_description = "Declarative string parsing for Pydantic."
+site_description = "String pattern parsing for Pydantic."
 site_url = "https://py-stringent.readthedocs.io/en/latest/"
 repo_url = "https://github.com/eddiethedean/stringent"
 repo_name = "eddiethedean/stringent"
@@ -14,7 +14,7 @@ nav = [
     {"Fields and Collections" = "basic-usage.md"},
     {"Format Syntax" = "format-syntax.md"},
     {"Parser Chains" = "chaining.md"},
-    {"JSON Parsing" = "json-parsing.md"},
+    {"JSON with Pydantic" = "json-parsing.md"},
     {"Regex Parsing" = "regex-parsing.md"},
     {"Error Handling" = "error-handling.md"},
     {"Advanced Patterns" = "advanced-patterns.md"},

@@ -7,7 +7,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 from pydantic import BaseModel, TypeAdapter
 
-from stringent import Format, ParsableModel, ParseMismatch, Parser, PatternSyntaxError, Regex
+from stringent import Format, ParseMismatch, Parser, PatternSyntaxError, Regex
 
 
 def test_regex_parsing() -> None:
@@ -18,7 +18,7 @@ def test_regex_parsing() -> None:
         level: str
         message: str
 
-    class Record(ParsableModel):
+    class Record(BaseModel):
         entry: Annotated[
             LogEntry, Regex(r"(?P<timestamp>\d{4}-\d{2}-\d{2}) \[(?P<level>\w+)\] (?P<message>.*)")
         ]
@@ -104,3 +104,17 @@ def test_invalid_regex_and_missing_names(prefix: str, invalid: str) -> None:
         Regex(pattern)
     with pytest.raises(PatternSyntaxError, match="named groups"):
         Regex(literal)
+
+
+def test_regex_diagnostics_include_the_reason_and_pattern() -> None:
+    with pytest.raises(PatternSyntaxError) as invalid:
+        Regex("(")
+    assert isinstance(invalid.value.__cause__, re.error)
+    assert str(invalid.value.__cause__) in str(invalid.value)
+    with pytest.raises(PatternSyntaxError, match=r"^Regex pattern must contain named groups$"):
+        Regex("literal")
+    pattern = Regex(r"item=(?P<id>[0-9]+)")
+    with pytest.raises(ParseMismatch) as mismatch:
+        pattern.parse("private value")
+    assert pattern.pattern in str(mismatch.value)
+    assert "private value" not in str(mismatch.value)

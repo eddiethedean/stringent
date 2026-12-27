@@ -3,12 +3,16 @@ from typing import Annotated, Any, Literal
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from pydantic import BaseModel, EmailStr, ValidationError
+from pydantic import (
+    BaseModel,
+    EmailStr,
+    TypeAdapter,
+    ValidationError,
+)
 
 from stringent import (
     Format,
     Json,
-    ParsableModel,
     ParseConfigError,
     ParseConversionError,
     ParseLimitError,
@@ -37,7 +41,7 @@ def test_parse_pattern_chaining() -> None:
 def test_json_pattern_chained_in_model_field() -> None:
     """Test that Json() can be chained for model fields."""
 
-    class RecordWithJsonInfo(ParsableModel):
+    class RecordWithJsonInfo(BaseModel):
         id: int
         info: Annotated[
             Info, Json() | Format("{name} | {age} | {city}") | Format("{name} {age} {city}")
@@ -81,33 +85,34 @@ def test_composing_chains_preserves_order() -> None:
     assert parser.parse("other") == {"fallback": "other"}
 
 
-def test_json_parsable_model_with_chained_parse_json() -> None:
-    """Test that ParsableModel works with chained patterns including Json()."""
+def test_standalone_chained_json() -> None:
+    """Test that BaseModel works with chained patterns including Json()."""
 
     class Info(BaseModel):
         name: str
         age: int
         city: str
 
-    class User(ParsableModel):
-        parser = Json()
+    class User(BaseModel):
         id: int
         info: Annotated[Info, Json() | Format("{name} | {age} | {city}")]
         email: str
+
+    user_adapter = TypeAdapter(Annotated[User, Json()])
 
     # Test with JSON string in field (should use Json())
     json_str = (
         '{"id": 1, "info": "{\\"name\\": \\"Alice\\", \\"age\\": 30, '
         '\\"city\\": \\"NYC\\"}", "email": "alice@example.com"}'
     )
-    user1 = User.model_validate(json_str)
+    user1 = user_adapter.validate_python(json_str)
     assert user1.info.name == "Alice"
     assert user1.info.age == 30
     assert user1.info.city == "NYC"
 
     # Test with pattern string in field (should use Format())
     json_str2 = '{"id": 2, "info": "Bob | 25 | Chicago", "email": "bob@example.com"}'
-    user2 = User.model_validate(json_str2)
+    user2 = user_adapter.validate_python(json_str2)
     assert user2.info.name == "Bob"
     assert user2.info.age == 25
     assert user2.info.city == "Chicago"
@@ -126,12 +131,13 @@ def test_only_mismatches_advance_a_chain(error: type[Exception]) -> None:
 
 
 def test_backend_conversion_errors_stop_fallback() -> None:
-    class Event(ParsableModel):
-        parser = Format("{date:ti}") | Format("{date}")
+    class Event(BaseModel):
         date: Any
 
+    event_adapter = TypeAdapter(Annotated[Event, Format("{date:ti}") | Format("{date}")])
+
     with pytest.raises(ValidationError) as caught:
-        Event.model_validate("2024-02-31")
+        event_adapter.validate_python("2024-02-31")
     with pytest.raises(ParseConversionError):
         (Format("{date:ti}") | Format("{date}")).parse("2024-02-31")
     assert caught.value.errors()[0]["type"] == "parse_conversion"

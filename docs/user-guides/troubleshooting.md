@@ -2,7 +2,7 @@
 
 ## A field contains a parser object
 
-`ParsableModel` rejects parser defaults. An ordinary `BaseModel` treats them as literal defaults. Move it into `Annotated[Target, Format(...)]`. Use `parser = Format(...)` on a `ParsableModel` to configure the entire model.
+Pydantic treats a parser assigned as a default as a literal value. Move it into `Annotated[Target, Format(...)]`. For standalone input, wrap the annotation in a `TypeAdapter`.
 
 ## A string bypasses a custom parser
 
@@ -18,6 +18,14 @@ from stringent import Format
 assert Format("{age}").parse("31") == {"age": "31"}
 assert Format("{age:d}").parse("31") == {"age": 31}
 ```
+
+## A date works in JSON but fails after extraction
+
+With `strict=True`, Pydantic accepts ISO dates in a JSON document. Text captured by a pattern or decoded by `stringent.Json()` is a Python string. Use [native JSON validation](../json-parsing.md) for documents or supply a Python date from a custom parser.
+
+## A JSON object reaches a decoder limit
+
+Reduce nesting or encode unusually large identifiers as quoted strings. Decoder limits end a parser chain even if a later pattern could capture the input as text.
 
 ## An optional field disappears
 

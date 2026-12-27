@@ -13,7 +13,7 @@ assert Format("{code}:{code}").parse("abc:abc") == {"code": "abc"}
 assert Format("{}={value}").parse("city=Lima") == {"value": "Lima"}
 ```
 
-Stringent trims outer input whitespace and text captures. Spaces in a separator matter. For example, `{name} | {age}` expects spaces around the bar. Double literal braces as `{{` and `}}`. Repeating a name requires matching text. An unnamed capture consumes input without adding a key.
+Stringent trims outer input whitespace and text captures, including text inside bracketed dictionary paths. Spaces in a separator matter. For example, `{name} | {age}` expects spaces around the bar. Double literal braces as `{{` and `}}`. Repeating a name requires matching text. An unnamed capture consumes input without adding a key.
 
 ## Delimiters inside values
 
@@ -50,7 +50,7 @@ Stringent delegates specifiers to [formatparse](https://github.com/eddiethedean/
 
 Write `{name?}` to omit a missing or blank field. Give the model a default such as `unit: str | None = None` if validation should accept the omitted key.
 
-Use the same optionality every time you repeat a name. For example, `Format("{code}|{code?}")` raises `PatternSyntaxError` because `code` cannot be both required and optional. Stringent checks the field names that formatparse produces, including alternate spellings such as `{code!s}`. A required text capture keeps an empty string.
+Use the same optionality every time you repeat a name. For example, `Format("{code}|{code?}")` raises `PatternSyntaxError` because `code` cannot be both required and optional. Stringent checks the field names that formatparse produces, including alternate spellings such as `{code!s}`. A required text capture keeps an empty string. For example, `Format("{name} | {age?}").parse(" | 42")` returns `{"name": "", "age": "42"}`. An invalid age still reaches Pydantic for validation.
 
 A field cannot hold both a value and a nested dictionary. For example, `Format("{person}|{person[age]:d}")` raises `PatternSyntaxError`. Give each value its own path, as in `{person[name]}|{person[age]:d}`.
 

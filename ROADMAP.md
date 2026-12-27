@@ -1,10 +1,10 @@
 # Stringent roadmap
 
-**String parsing for Pydantic.** Define how a string becomes model fields once, then use the same type in a request, a collection, or a standalone validation call.
+**String pattern parsing for Pydantic.** Define how a string becomes model fields once, then use the same type in a request, a collection, or a standalone validation call.
 
 The [0.4.0 interface](CHANGELOG.md) is the starting point. The milestones below describe the proposed order of work. There are no target dates.
 
-**Required** deliverables determine whether a release is ready. **Conditional** enhancements can ship later. Every milestone through 1.0.0 can ship even if all six upstream proposals remain open.
+**Required** deliverables determine whether a release is ready. **Conditional** enhancements can ship later. Every milestone through 1.0.0 can ship even if the upstream proposals remain open.
 
 ## Upstream dependencies
 
@@ -21,13 +21,38 @@ The fallback column describes what ships if an upstream feature is unavailable. 
 | 0.8.0 | [#245 Per-record batch failures](https://github.com/eddiethedean/formatparse/issues/245) | Continue validating collections with Pydantic’s `TypeAdapter`. |
 | 0.8.0 | [#240 Native optional fields](https://github.com/eddiethedean/formatparse/issues/240) | Retain Stringent’s bounded search over optional layouts. |
 
+### Pydantic validation options
+
+Both proposals are conditional. The [0.4.0 contract](docs/json-parsing.md#validation-options) applies until a released API passes the [input and override tests](tests/test_validation_options.py) and [validation equivalence tests](tests/test_boundaries.py) at the supported dependency floor.
+
+| Proposal | Adoption criteria | Implementation to retire |
+| --- | --- | --- |
+| [#14700 Expose runtime overrides](https://github.com/pydantic/pydantic/issues/14700) | Preserve omitted settings, explicit booleans and all three extra-field policies. Check nested alias handling, encoded records and mixed lists against native validation. | Replace the paired strictness schemas in [the integration](stringent/_pydantic.py) with direct forwarding. This alone does not restore parent field state. |
+| [#14701 Select Python mode on a wrap handler](https://github.com/pydantic/pydantic/issues/14701) | Verify Python instance checks, sibling access, context, error paths and union selection. Structured dates and tuples must keep strict JSON behavior. | Prefer the native handler over the separate validator and reference traversal. Remove re-encoding and schema classification only if structured JSON can also pass through unchanged. |
+
+If both ship, prefer a single native handler that retains validation state. Update the documented limits, regression expectations and minimum version together. Keep the `Annotated` interface unchanged.
+
+### Further upstream proposals
+
+These are independent of release dates. Adopt a published API only when it passes the corresponding regression tests, then remove the local implementation.
+
+| Project | Reproduction and requested behavior | Code that could go away |
+| --- | --- | --- |
+| formatparse | On 0.8.9, `compile("{a}\|{a[b]}").parse("x\|y").named` loses the scalar `a`. Reject conflicting paths during compilation in either order. [Repeated fields](https://github.com/eddiethedean/formatparse/issues/175) are a separate case. | Prefix checks in [format.py](stringent/format.py) |
+| formatparse | Parsing `"  Rome  \|7"` with `"{a[b]}\|{c:d}"` retains padding in `a.b`. Offer opt-in trimming for all captured strings, including nested values. Leave typed captures unchanged. | Recursive trimming in [format.py](stringent/format.py) |
+| Pydantic | [Strict JSON tuples and before validators](https://github.com/pydantic/pydantic/issues/9204) illustrate the loss of JSON semantics after materialization. Allow a before validator limited to strings to pass structured JSON through untouched. A strict date should accept an ISO string in a JSON document and reject the same string in a dictionary returned by extraction. | Origin detection and JSON re-encoding in [_pydantic.py](stringent/_pydantic.py) |
+| pydantic-core | `from_json` reports malformed syntax, excessive nesting and number overflow as `ValueError`. Expose a stable reason code for each so only syntax errors permit fallback. Check with [the limit tests](tests/test_limits.py). | Decoder message matching in [json.py](stringent/json.py) |
+
 ## 0.4.0 — Establish the parsing contract
 
 **Required**
 
+- Test that adding a date field cannot change how embedded text handles validation options. Document the model settings needed for uniform extra-field and alias policies.
+- Use `Annotated[Model, parser]` for every parsed type. Reuse it through `TypeAdapter` or in ordinary Pydantic fields. Pydantic provides schema generation and optional union labels through `Tag`.
+- Keep extraction and ordered fallback in Stringent. Delegate JSON decoding and validation to Pydantic. Test native JSON documents, encoded fields and mixed-format chains independently.
 - Distinguish a blank capture, an omitted field and a mismatch. Compare optional matching with explicit alternatives in regression tests.
 - Reject conflicting uses of a capture name, incompatible scalar targets and invalid regexes during configuration. Verify the resulting configuration errors.
-- Run the core suite with formatparse 0.8.9 and the minimum supported Pydantic version.
+- Run the core suite with formatparse 0.8.9 and Pydantic 2.14.4, the tested floor for structured JSON union selection.
 
 **Conditional** — None.
 
@@ -35,7 +60,7 @@ The fallback column describes what ships if an upstream feature is unavailable. 
 
 **Required**
 
-- Extend [definition-time syntax checks](https://github.com/eddiethedean/stringent/issues/3) with opt-in checks for whole models and `Annotated` fields. Compare known `Format` captures and named `Regex` groups with model fields and validation aliases. Keep literal dotted names distinct from bracketed paths.
+- Extend [definition-time syntax checks](https://github.com/eddiethedean/stringent/issues/3) with opt-in checks for parsed annotations. Compare known `Format` captures and named `Regex` groups with model fields and validation aliases. Keep literal dotted names distinct from bracketed paths.
 - Show the capture, target model and likely correction for typos such as `{agge}` in [configuration diagnostics](https://github.com/eddiethedean/stringent/issues/4). Skip conclusions that depend on dynamic JSON keys, custom parsers or validators.
 - Document `{person[name]}|{person[age]}` as the preferred way to extract nested dictionaries. Normalize nested results into dictionaries, trim text at every depth and preserve Pydantic’s nested error paths.
 - Add a keyword-only `case_sensitive` option to `Format`. Keep the default case-insensitive. Test both settings across full patterns, optional layouts and suffix checks.

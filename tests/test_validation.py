@@ -1,6 +1,6 @@
 """Stringent extracts fields once and leaves validation and diagnostics to Pydantic."""
 
-from typing import Any, Self
+from typing import Annotated, Any, Self
 
 import pytest
 from hypothesis import example, given
@@ -8,20 +8,25 @@ from hypothesis import strategies as st
 from pydantic import (
     AliasChoices,
     AliasPath,
+    BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     TypeAdapter,
     ValidationError,
+    WrapValidator,
     model_validator,
 )
 
-from stringent import Format, Json, ParsableModel
+from stringent import Format, Json
 
 
-class Row(ParsableModel):
-    parser = Json() | Format("{name}:{age}")
+class Row(BaseModel):
     name: str
     age: int
+
+
+row_adapter = TypeAdapter(Annotated[Row, Json() | Format("{name}:{age}")])
 
 
 @pytest.mark.parametrize(
@@ -29,7 +34,7 @@ class Row(ParsableModel):
 )
 def test_validation_error_across_representations(data: object) -> None:
     with pytest.raises(ValidationError) as caught:
-        Row.model_validate(data)
+        row_adapter.validate_python(data)
     assert [(e["loc"], e["type"], e["input"]) for e in caught.value.errors()] == [
         (("age",), "int_parsing", "bad")
     ]
@@ -54,14 +59,13 @@ def test_before_validator_can_reassign_inputs() -> None:
 
 @pytest.mark.parametrize("by_alias", [True, False])
 def test_nested_alias_and_multiple_errors(by_alias: bool) -> None:
-    class Person(ParsableModel):
-        parser = Json()
+    class Person(BaseModel):
         model_config = ConfigDict(loc_by_alias=by_alias)
         age: int = Field(validation_alias=AliasChoices("years", AliasPath("user", "age")))
         count: int
 
     with pytest.raises(ValidationError) as caught:
-        TypeAdapter(list[Person]).validate_python(
+        TypeAdapter(list[Annotated[Person, Json()]]).validate_python(
             [{"years": 20, "count": 1}, '{"user":{"age":"bad"},"count":"x"}']
         )
     paths = [e["loc"] for e in caught.value.errors()]
@@ -69,8 +73,7 @@ def test_nested_alias_and_multiple_errors(by_alias: bool) -> None:
 
 
 def test_after_validator_receives_converted_fields() -> None:
-    class Interval(ParsableModel):
-        parser = Format("{start}:{end}")
+    class Interval(BaseModel):
         start: int
         end: int
 
@@ -80,24 +83,28 @@ def test_after_validator_receives_converted_fields() -> None:
                 raise ValueError("Reversed interval")
             return self
 
+    interval_adapter = TypeAdapter(Annotated[Interval, Format("{start}:{end}")])
+
     with pytest.raises(ValidationError, match="Reversed interval") as caught:
-        Interval.model_validate("10:2")
+        interval_adapter.validate_python("10:2")
     assert caught.value.errors()[0]["loc"] == ()
 
 
-class Guarded(ParsableModel):
-    parser = Json() | Format("{name}:{count}")
+class Guarded(BaseModel):
     name: str
     count: int
 
-    @model_validator(mode="before")
-    @classmethod
-    def check_raw(cls, value: Any) -> Any:
-        if isinstance(value, str):
-            if value.startswith("#"):
-                raise ValueError("Comments forbidden")
-            return value.removeprefix("new:")
-        return value
+
+def check_raw(value: Any) -> Any:
+    if isinstance(value, str):
+        if value.startswith("#"):
+            raise ValueError("Comments forbidden")
+        return value.removeprefix("new:")
+    return value
+
+
+GuardedInput = Annotated[Guarded, Json() | Format("{name}:{count}"), BeforeValidator(check_raw)]
+guarded = TypeAdapter(GuardedInput)
 
 
 @given(
@@ -113,52 +120,53 @@ class Guarded(ParsableModel):
 @example("new:A:7", False)
 @example("A:bad", False)
 def test_validation_equivalence(text: str, strict: bool) -> None:
-    adapter = TypeAdapter(Guarded)
+    adapter = TypeAdapter(list[GuardedInput])
     try:
-        expected = Guarded.model_validate(text, strict=strict)
+        expected = guarded.validate_python(text, strict=strict)
     except ValidationError as exc:
         with pytest.raises(ValidationError) as caught:
-            adapter.validate_python(text, strict=strict)
-        assert caught.value.errors(include_context=False) == exc.errors(include_context=False)
+            adapter.validate_python([text], strict=strict)
+        assert caught.value.errors(include_context=False) == [
+            {**e, "loc": (0, *e["loc"])} for e in exc.errors(include_context=False)
+        ]
     else:
-        assert adapter.validate_python(text, strict=strict) == expected
+        assert adapter.validate_python([text], strict=strict) == [expected]
 
 
 def test_user_validator_sees_raw_text() -> None:
-    assert Guarded.model_validate("new:A:7").count == 7
+    assert guarded.validate_python("new:A:7").count == 7
     with pytest.raises(ValidationError, match="Comments forbidden"):
-        Guarded.model_validate("#blocked:7")
+        guarded.validate_python("#blocked:7")
 
 
 def test_recursive_model_preserves_error_path() -> None:
-    class Tree(ParsableModel):
-        parser = Json() | Format("{name}")
+    class Tree(BaseModel):
         name: str
-        child: "Tree | None" = None
+        child: Annotated["Tree", Json() | Format("{name}")] | None = None
 
-    assert Tree.model_validate('{"name":"A","child":"B"}').child == Tree(name="B")
+    tree_adapter = TypeAdapter(Annotated[Tree, Json() | Format("{name}")])
+
+    assert tree_adapter.validate_python('{"name":"A","child":"B"}').child == Tree(name="B")
     with pytest.raises(ValidationError) as caught:
-        Tree.model_validate('{"name":"A","child":{"name":1}}')
+        tree_adapter.validate_python('{"name":"A","child":{"name":1}}')
     assert caught.value.errors()[0]["loc"] == ("child", "name")
 
 
 def test_user_wrap_validator_can_retry() -> None:
-    class Retry(ParsableModel):
-        parser = Format("name={name}")
+    class Retry(BaseModel):
         name: str
 
-        @model_validator(mode="wrap")
-        @classmethod
-        def retry(cls, value: Any, handler: Any) -> Any:
-            try:
-                return handler(value)
-            except ValidationError:
-                if isinstance(value, str) and value.startswith("~"):
-                    return handler(value[1:])
-                raise
+    def retry(value: Any, handler: Any) -> Any:
+        try:
+            return handler(value)
+        except ValidationError:
+            if isinstance(value, str) and value.startswith("~"):
+                return handler(value[1:])
+            raise
 
-    assert Retry.model_validate("~name=Alice").name == "Alice"
+    adapter = TypeAdapter(Annotated[Retry, Format("name={name}"), WrapValidator(retry)])
+    assert adapter.validate_python("~name=Alice").name == "Alice"
     with pytest.raises(ValidationError) as caught:
-        Retry.model_validate("~invalid")
+        adapter.validate_python("~invalid")
     assert caught.value.errors()[0]["type"] == "parse_mismatch"
-    assert Retry.model_validate("name=Alice").name == "Alice"
+    assert adapter.validate_python("name=Alice").name == "Alice"

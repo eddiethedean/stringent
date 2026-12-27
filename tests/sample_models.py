@@ -2,9 +2,13 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr
+from pydantic import (
+    BaseModel,
+    EmailStr,
+    Tag,
+)
 
-from stringent import Format, Json, ParsableModel
+from stringent import Format, Json
 
 
 class Info(BaseModel):
@@ -13,27 +17,31 @@ class Info(BaseModel):
     city: str
 
 
-class Record(ParsableModel):
+class Record(BaseModel):
     id: int
     info: Annotated[Info, Format("{name} | {age} | {city}") | Format("{name} {age} {city}")]
     email: EmailStr
     status: Literal["Active", "Inactive"]
 
 
-class Item(ParsableModel):
-    parser = Json() | Format("id={id}")
+class Item(BaseModel):
     id: int
 
 
-class Cat(ParsableModel):
-    parser = Format("cat={age}")
+item_pattern = Json() | Format("id={id}")
+ParsedItem = Annotated[Item, item_pattern]
+
+
+class Cat(BaseModel):
     age: int
 
 
-class Dog(ParsableModel):
-    parser = Format("dog={age}")
+class Dog(BaseModel):
     age: int
 
 
-class Owner(ParsableModel):
-    pet: Cat | Dog
+class Owner(BaseModel):
+    pet: (
+        Annotated[Cat, Format("cat={age}"), Tag("Cat")]
+        | Annotated[Dog, Format("dog={age}"), Tag("Dog")]
+    )

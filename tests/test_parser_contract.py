@@ -1,12 +1,11 @@
 from typing import Annotated, Any
 
 import pytest
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from stringent import (
     Format,
     Json,
-    ParsableModel,
     ParseConfigError,
     ParseMismatch,
     Parser,
@@ -67,33 +66,29 @@ class InvalidResult(Parser):
 def test_configuration_errors_abort_all_fallback(parser: Parser, error: type[Exception]) -> None:
     configured = parser
 
-    class Record(ParsableModel):
-        parser = configured
+    class Record(BaseModel):
         name: str
+
+    record_adapter = TypeAdapter(Annotated[Record, configured])
 
     with pytest.raises(error):
         parser.parse("Ada")
     with pytest.raises(error):
         (parser | Format("{name}")).parse("Ada")
     with pytest.raises(error):
-        Record.model_validate("Ada")
+        record_adapter.validate_python("Ada")
     with pytest.raises(error):
         TypeAdapter(Annotated[dict[str, str], parser]).validate_python("Ada")
     with pytest.raises(error):
         TypeAdapter(Annotated[dict[str, str], parser] | str).validate_python("Ada")
     with pytest.raises(error):
-        TypeAdapter(Record | str).validate_python("Ada")
+        TypeAdapter(Annotated[Record, configured] | str).validate_python("Ada")
 
 
 def test_custom_parser_requires_one_shared_base() -> None:
     class Unrelated:
         def parse(self, value: str) -> dict[str, str]:
             return {"name": value}
-
-    with pytest.raises(ParseConfigError, match="Parser instance"):
-
-        class InvalidParser(ParsableModel):
-            parser = Unrelated()  # type: ignore[assignment]
 
     with pytest.raises(TypeError):
         Json() | Unrelated()  # type: ignore[operator]
@@ -102,12 +97,13 @@ def test_custom_parser_requires_one_shared_base() -> None:
 def test_custom_parser_is_interchangeable_across_boundaries() -> None:
     tagged = Tagged()
 
-    class Contact(ParsableModel):
-        parser = tagged
+    class Contact(BaseModel):
         name: str
 
+    contact_adapter = TypeAdapter(Annotated[Contact, tagged])
+
     field = TypeAdapter(Annotated[dict[str, str], tagged])
-    assert Contact.model_validate("@Ada").name == "Ada"
+    assert contact_adapter.validate_python("@Ada").name == "Ada"
     assert (tagged | Format("user={name}")).parse("user=Ada") == tagged.parse("@Ada")
     assert (Json() | tagged).parse("@Ada") == tagged.parse("@Ada")
     assert field.validate_python("@Ada") == {"name": "Ada"}

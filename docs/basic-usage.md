@@ -55,6 +55,14 @@ print([row.value for row in rows])
 [3.5, 8.0]
 ```
 
+To validate the same collection from a JSON document, pass the document directly to Pydantic.
+
+**Continue with `adapter` from the collection example.**
+
+```python
+assert adapter.validate_json('["oak=3.5", {"station":"pine","value":8}]') == rows
+```
+
 ## Field parsing and aliases
 
 Pydantic resolves aliases before parsing a field. Use `AliasChoices` when a source can supply the same person at different paths.

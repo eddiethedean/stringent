@@ -7,10 +7,15 @@ Direct calls to `parser.parse(text)` extract a dictionary. When Pydantic calls a
 | Failure | Direct extraction | Pydantic validation |
 | --- | --- | --- |
 | Unrecognized text | `ParseMismatch` | `ValidationError` with `parse_mismatch` |
+| Malformed JSON, arrays or primitives in `Json()` | `ParseMismatch` | `ValidationError` with `parse_mismatch` |
+| Out-of-range JSON number | `ParseConversionError` | `ValidationError` with `parse_conversion` |
+| Excessive JSON nesting | `ParseLimitError` | `ParseLimitError` |
 | Invalid field | Returns raw fields | `ValidationError` with a field code such as `int_parsing` |
 | Failed conversion | `ParseConversionError` | `ValidationError` with `parse_conversion` |
 | Resource limit | `ParseLimitError` | `ParseLimitError` |
 | Invalid parser configuration | `ParseConfigError` | `ParseConfigError` |
+
+Pydantic reports its own errors, including `json_invalid`, when decoding a document or a `pydantic.Json[T]` field. The table describes Stringent parsers.
 
 Only `ParseMismatch` advances a [parser chain](chaining.md). Invalid patterns usually raise `PatternSyntaxError`, a subclass of `ParseConfigError`, when the parser is constructed.
 
@@ -19,19 +24,22 @@ Only `ParseMismatch` advances a [parser chain](chaining.md). Invalid patterns us
 Catch `ValidationError` from Pydantic. Each entry in `exc.errors()` has a location tuple (`loc`), a machine-readable code (`type`) and a message (`msg`). An empty location refers to the whole input. Nested locations include field names and collection indices.
 
 ```python
-from pydantic import ValidationError
-from stringent import Format, Json, ParsableModel
+from typing import Annotated
+from pydantic import BaseModel, TypeAdapter, ValidationError
+from stringent import Format, Json
 
 
-class Record(ParsableModel):
-    parser = Json() | Format("{name} | {age}")
+class Record(BaseModel):
     name: str
     age: int
 
 
+ParsedRecord = Annotated[Record, Json() | Format("{name} | {age}")]
+record_adapter = TypeAdapter(ParsedRecord)
+
 for text in ("unmatched", "Alice | invalid", "Bob | 30"):
     try:
-        record = Record.model_validate(text)
+        record = record_adapter.validate_python(text)
     except ValidationError as exc:
         for issue in exc.errors():
             print(issue["loc"], issue["type"])
@@ -54,17 +62,20 @@ A typed capture can match a date that does not exist. Conversion then fails befo
 
 ```python
 from datetime import datetime
-from pydantic import ValidationError
-from stringent import Format, ParsableModel
+from typing import Annotated
+from pydantic import BaseModel, TypeAdapter, ValidationError
+from stringent import Format
 
 
-class Event(ParsableModel):
-    parser = Format("{date:ti}") | Format("{date}")
+class Event(BaseModel):
     date: datetime
 
 
+ParsedEvent = Annotated[Event, Format("{date:ti}") | Format("{date}")]
+event_adapter = TypeAdapter(ParsedEvent)
+
 try:
-    Event.model_validate("2024-02-31")
+    event_adapter.validate_python("2024-02-31")
 except ValidationError as exc:
     assert exc.errors()[0]["type"] == "parse_conversion"
 else:
@@ -75,12 +86,12 @@ else:
 
 With `strict=True`, Pydantic requires an integer for `age`. A plain format capture gives it a string. A JSON number or a typed `{age:d}` capture supplies an integer.
 
-**Continue with `Record` and `ValidationError` from Validation errors.**
+**Continue with `record_adapter` and `ValidationError` from Validation errors.**
 
 ```python
-assert Record.model_validate('{"name":"Alice","age":30}', strict=True).age == 30
+assert record_adapter.validate_python('{"name":"Alice","age":30}', strict=True).age == 30
 try:
-    Record.model_validate("Alice | 30", strict=True)
+    record_adapter.validate_python("Alice | 30", strict=True)
 except ValidationError as exc:
     assert exc.errors()[0]["type"] == "int_type"
 else:

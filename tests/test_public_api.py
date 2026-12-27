@@ -1,14 +1,13 @@
 from dataclasses import FrozenInstanceError
-from typing import Any, ClassVar
+from typing import ClassVar
 
 import pytest
+from pydantic import BaseModel, ValidationError
 
 import stringent
 from stringent import (
     Format,
     Json,
-    ParsableModel,
-    ParseConfigError,
     Parser,
     PatternSyntaxError,
     Regex,
@@ -17,7 +16,7 @@ from tests.sample_models import Item
 
 
 def test_parser_definitions_and_class_constants() -> None:
-    class Record(ParsableModel):
+    class Record(BaseModel):
         CODE: ClassVar[Parser] = Format("{code}")
 
     assert Record.CODE.parse("x") == {"code": "x"}
@@ -34,10 +33,6 @@ def test_parser_syntax_and_configuration_errors() -> None:
         Format("{")
     with pytest.raises(PatternSyntaxError):
         Regex("no named groups")
-    with pytest.raises(ParseConfigError):
-
-        class Invalid(ParsableModel):
-            parser = "id={id}"  # type: ignore[assignment]
 
 
 def test_removed_surface() -> None:
@@ -67,14 +62,12 @@ def test_removed_surface() -> None:
         assert not hasattr(Item, name)
 
 
-def test_parser_defaults_are_rejected_without_removing_constants() -> None:
-    with pytest.raises(ParseConfigError, match="Annotated"):
+def test_no_model_integration_shim() -> None:
+    from importlib.util import find_spec
 
-        class InvalidDefault(ParsableModel):
-            item: Item = Format("{id}")  # type: ignore[assignment]
-
-
-def test_model_validation_rejects_per_call_parsers() -> None:
-    options: dict[str, Any] = {"parser": Format("id={id}")}
-    with pytest.raises(TypeError, match="parser"):
-        Item.model_validate("id=4", **options)
+    assert "ParsableModel" not in stringent.__all__
+    assert not hasattr(stringent, "ParsableModel")
+    assert find_spec("stringent.models") is None
+    with pytest.raises(ValidationError):
+        Item.model_validate("id=4")
+    assert Item.model_validate({"id": 4}).id == 4

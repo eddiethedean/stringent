@@ -86,13 +86,13 @@ jobs:
       - run: uv venv
       - name: Test the runtime dependency floor
         run: |
-          uv pip install . 'pydantic==2.5.0' 'typing-extensions==4.6.3' 'formatparse==0.8.9' pytest hypothesis email-validator
+          uv pip install . 'pydantic==2.14.4' 'typing-extensions==4.16.0' 'typing-inspection==0.4.4' 'formatparse==0.8.9' pytest hypothesis email-validator
           uv pip check
           .venv/bin/python -m pytest tests --ignore=tests/test_documentation.py
 
       - name: Exercise FastAPI examples at the integration dependency floor
         run: |
-          uv run --isolated --no-project --with . --with fastapi==0.169.0 --with starlette==1.6.0 --with httpx2==2.0.0 python - <<'PY'
+          uv run --isolated --no-project --with . --with markdown-it-py --with fastapi==0.169.0 --with starlette==1.6.0 --with httpx2==2.0.0 python - <<'PY'
           from scripts.examples import ROOT, run
 
           run(ROOT / "docs/fastapi-integration.md")
@@ -154,7 +154,7 @@ jobs:
       - name: Verify the installed wheel outside the repository
         run: |
           uv venv "$RUNNER_TEMP/consumer"
-          uv pip install --python "$RUNNER_TEMP/consumer/bin/python" dist/*.whl mypy pytest
+          uv pip install --python "$RUNNER_TEMP/consumer/bin/python" dist/*.whl mypy pytest markdown-it-py
           cp tests/test_typing.py scripts/examples.py README.md "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
           uv pip check --python consumer/bin/python

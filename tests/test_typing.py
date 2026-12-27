@@ -6,11 +6,10 @@ from typing import Annotated, Any, assert_type
 from pydantic import BaseModel, TypeAdapter
 
 import stringent
-from stringent import Format, Json, ParsableModel, Parser, Regex
+from stringent import Format, Json, Parser, Regex
 
 
-class Entry(ParsableModel):
-    parser = Json() | Format("{number}")
+class Entry(BaseModel):
     number: int
 
 
@@ -26,24 +25,23 @@ Parsed = Annotated[Payload, Format("n={number}") | Json()]
 
 
 def test_validation_preserves_subclass() -> None:
-    assert isinstance(Entry.parser, Parser)
+    child = TypeAdapter(Annotated[ChildEntry, Json() | Format("{number}")])
     for entry in (
-        assert_type(ChildEntry.model_validate("7"), ChildEntry),
-        assert_type(ChildEntry.model_validate('{"number": 7}'), ChildEntry),
-        assert_type(ChildEntry.model_validate_json('{"number":7}'), ChildEntry),
-        assert_type(ChildEntry.model_validate({"number": 7}), ChildEntry),
+        assert_type(child.validate_python("7"), ChildEntry),
+        assert_type(child.validate_python('{"number": 7}'), ChildEntry),
+        assert_type(child.validate_json('{"number":7}'), ChildEntry),
+        assert_type(child.validate_python({"number": 7}), ChildEntry),
     ):
         assert type(entry) is ChildEntry
         assert entry.number == 7
 
 
 def test_no_recovery_api_in_distribution() -> None:
-    assert not hasattr(ParsableModel, "try_validate")
     assert not hasattr(ChildEntry, "try_validate")
     for name in ("ParseError", "ParseResult"):
         assert name not in stringent.__all__
         assert not hasattr(stringent, name)
-    for module in ("stringent.results", "stringent.recovery"):
+    for module in ("stringent.results", "stringent.recovery", "stringent.models"):
         assert find_spec(module) is None
 
 

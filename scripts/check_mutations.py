@@ -21,6 +21,36 @@ class Mutation(NamedTuple):
 
 MUTATIONS = (
     Mutation(
+        "json",
+        "allow_inf_nan=False",
+        "allow_inf_nan=True",
+        "tests/test_json.py::test_json_constants_are_mismatches",
+    ),
+    Mutation(
+        "json",
+        'reason == "recursion limit exceeded"',
+        "False",
+        "tests/test_limits.py::test_json_conversion_and_limit_errors_stop_fallback",
+    ),
+    Mutation(
+        "_pydantic",
+        "if same_input(target):",
+        "if False:",
+        "tests/test_boundaries.py::test_json_text_scores_all_captured_union_fields",
+    ),
+    Mutation(
+        "_pydantic",
+        "and _json_value(value)",
+        "",
+        "tests/test_boundaries.py::test_json_outer_validator_preserves_native_payload_and_model_identity",
+    ),
+    Mutation(
+        "_pydantic",
+        "if same_input(target):",
+        "if True:",
+        "tests/test_schema.py::test_strict_dates_follow_input_origin",
+    ),
+    Mutation(
         "regex", "k: v.strip()", "k: v", "tests/test_regex.py::test_regex_captures_match_fullmatch"
     ),
     Mutation(

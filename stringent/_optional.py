@@ -5,41 +5,56 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
+from string import Formatter
 
 from stringent.errors import ParseLimitError, PatternSyntaxError
 
-# Skip escaped braces and retain the full field syntax, including format specs.
-_TOKEN = re.compile(r"\{\{|\}\}|(\{[^{}]*\})|([{}])")
 _OPTIONAL = re.compile(r"\{(\w+)\?\}")
 _Layout = tuple[tuple[str, str, bool], ...]
 
 
+def _fields(pattern: str) -> Iterator[tuple[str, str]]:
+    """Yield original separators and fields, ending with the trailing literal."""
+    start = offset = 0
+    try:
+        for literal, name, spec, _ in Formatter().parse(pattern):
+            # Formatter unescapes literal braces. Slice the source to preserve
+            # formatparse spellings such as {x:}, {x!s} and doubled braces.
+            offset += len(literal) + literal.count("{") + literal.count("}")
+            if name is None:
+                continue
+            if any(c in (spec or "") or c in name for c in "{}"):
+                raise PatternSyntaxError("Nested format specifications cannot use optional fields")
+            end = pattern.index("}", offset) + 1
+            yield pattern[start:offset], pattern[offset:end]
+            start = offset = end
+    except ValueError as exc:
+        raise PatternSyntaxError(str(exc)) from exc
+    yield pattern[start:], ""
+
+
 def split_pattern(pattern: str) -> tuple[str, Counter[str]]:
-    """Normalize plain optional captures and count each occurrence."""
-    names: Counter[str] = Counter()
+    """Normalize optional fields using the same layout as fallback matching."""
     if "?}" not in pattern:
-        return pattern, names
-
-    def normalize(token: re.Match[str]) -> str:
-        if token[2]:
-            raise PatternSyntaxError("Nested format specifications cannot use optional fields")
-        match = _OPTIONAL.fullmatch(token[0])
-        if not match:
-            return token[0]
-        names[match[1]] += 1
-        return "{" + match[1] + "}"
-
-    return _TOKEN.sub(normalize, pattern), names
+        return pattern, Counter()
+    plan = _plan(pattern)
+    return plan.normalized, Counter(plan.optional)
 
 
-def strip_input(pattern: str, value: str) -> str:
+def strip_input(pattern: str, value: str, *, original: str | None = None) -> str:
     """Trim padding without trimming a separator next to a blank optional field."""
     text = value.strip()
     plan = _plan(pattern)
     if len(plan.tokens) < 2:
         return text
-    # Only an optional field at the edge of this layout can lose padding.
-    if not plan.prefix and plan.tokens[0][-1]:
+    # Only restore required padding at an original required edge. When an
+    # optional edge was removed, its blank capture wins an ambiguous tie.
+    outer = _plan(original) if original else plan
+    # A blank required edge still owns its separator. Losing it can make
+    # a shorter optional layout swallow the next field.
+    if not plan.prefix and (
+        plan.tokens[0][-1] or (not outer.tokens[0][-1] and value[:1].isspace())
+    ):
         sep = _literal(plan.tokens[1][0])
         marker = sep.strip()
         if (
@@ -48,7 +63,9 @@ def strip_input(pattern: str, value: str) -> str:
             and (not sep[-1].isspace() or len(text) <= len(marker) or text[len(marker)].isspace())
         ):
             text = sep[: len(sep) - len(sep.lstrip())] + text
-    if not plan.suffix and plan.tokens[-1][-1]:
+    if not plan.suffix and (
+        plan.tokens[-1][-1] or (not outer.tokens[-1][-1] and value[-1:].isspace())
+    ):
         sep = _literal(plan.tokens[-1][0])
         marker = sep.rstrip()
         if marker and (
@@ -65,6 +82,8 @@ def _literal(separator: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class _Plan:
+    normalized: str
+    optional: tuple[str, ...]
     prefix: str
     suffix: str
     tokens: tuple[tuple[str, str, str, str, bool], ...]
@@ -75,18 +94,22 @@ class _Plan:
 @lru_cache(maxsize=128)
 def _plan(pattern: str) -> _Plan:
     """Tokenize once per pattern, without caching any caller input."""
-    fields = [match for match in _TOKEN.finditer(pattern) if match[1]]
-    prefix = pattern[: fields[0].start()]
-    suffix = pattern[fields[-1].end() :]
-    names = Counter(field[0][1:-1].split(":")[0].removesuffix("?") for field in fields)
+    *fields, (suffix, _) = _fields(pattern)
+    prefix = fields[0][0] if fields else ""
+    names = Counter(token[1:-1].split(":")[0].removesuffix("?") for _, token in fields)
     tokens = []
-    previous_end = fields[0].start()
+    normalized: list[str] = []
+    optional_names = []
     remaining = [0] * (len(fields) + 1)
-    for i, field in enumerate(fields):
-        separator = pattern[previous_end : field.start()]
-        previous_end = field.end()
-        optional = _OPTIONAL.fullmatch(field[0])
-        token = "{" + optional[1] + "}" if optional else field[0]
+    for i, (separator, field) in enumerate(fields):
+        optional = _OPTIONAL.fullmatch(field)
+        token = field
+        if optional:
+            optional_names.append(optional[1])
+            token = "{" + optional[1] + "}"
+        normalized.extend((separator, token))
+        if not i:
+            separator = ""
         # Only unique, plain names are interchangeable. Repeated names require equality.
         plain = re.fullmatch(r"\{(\w+)\}", token)
         kind = "{}" if plain and names[plain[1]] == 1 else token
@@ -95,7 +118,7 @@ def _plan(pattern: str) -> _Plan:
         # non-whitespace fragment and leave the full separator to the backend.
         literal = max(literal.split(), key=len, default="")
         # Keep the optional marker until edge padding for the candidate is known.
-        tokens.append((separator, literal, field[0], kind, bool(optional)))
+        tokens.append((separator, literal, field, kind, bool(optional)))
         remaining[i] = int(bool(optional))
 
     for i in range(len(fields) - 1, -1, -1):
@@ -103,15 +126,23 @@ def _plan(pattern: str) -> _Plan:
 
     # A required final typed field keeps its separator whenever a required
     # field precedes it. A wildcard prefix lets the backend validate it once.
-    separator, _, token, _, _ = tokens[-1]
     check = None
     if (
-        separator
-        and re.fullmatch(r"\{\w+:[df]\}", token)
+        tokens
+        and (separator := tokens[-1][0])
+        and re.fullmatch(r"\{\w+:[df]\}", tokens[-1][2])
         and any(not item[-1] for item in tokens[:-1])
     ):
-        check = "{}" + separator + token + suffix
-    return _Plan(prefix, suffix, tuple(tokens), tuple(remaining), check)
+        check = "{}" + separator + tokens[-1][2] + suffix
+    return _Plan(
+        "".join(normalized) + suffix,
+        tuple(optional_names),
+        prefix,
+        suffix,
+        tuple(tokens),
+        tuple(remaining),
+        check,
+    )
 
 
 def suffix_pattern(pattern: str) -> str | None:

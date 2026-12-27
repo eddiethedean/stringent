@@ -7,7 +7,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 from pydantic import BaseModel
 
-from stringent import Format, ParsableModel, ParseConversionError, ParseMismatch, PatternSyntaxError
+from stringent import Format, ParseConversionError, ParseMismatch, PatternSyntaxError
 from stringent._optional import variations
 from tests.strategies import field_text
 
@@ -20,7 +20,7 @@ def test_optional_fields_in_pattern() -> None:
         age: int | None = None
         city: str
 
-    class Record(ParsableModel):
+    class Record(BaseModel):
         info: Annotated[Info, Format("{name} | {age?} | {city}")]
 
     # Works with all fields
@@ -277,3 +277,77 @@ def test_optional_captures_inside_escaped_braces() -> None:
     parser = Format("{{{name?}}}")
     assert parser.parse("{Ada}") == {"name": "Ada"}
     assert parser.parse("{}") == {}
+
+
+@pytest.mark.parametrize("field", ["{code:}", "{code!s}", "{row[code]}", "{code}"])
+def test_optional_layout_preserves_backend_spelling(field: str) -> None:
+    pattern = "{{x}}λ" + field + "|{tag?}|{id:d}"
+    parser = Format(pattern)
+    assert list(variations(pattern, "{x}λtest|3")) == ["{{x}}λ" + field + "|{id:d}"]
+    expected = Format("{{x}}λ" + field + "|{id:d}").parse("{x}λtest|3")
+    assert parser.parse("{x}λtest|3") == expected
+    assert parser.parse("{x}λtest|a|3") == {**expected, "tag": "a"}
+
+
+def test_optional_marker_in_literal_never_creates_a_field() -> None:
+    assert Format("{{literal?}}").parse("{literal?}") == {}
+    parser = Format("{{literal?}}:{name}|{tag?}")
+    assert parser.parse("{literal?}:Ada") == {"name": "Ada"}
+
+
+@pytest.mark.parametrize("pattern", ["{tag?}|{id:d}}", "{tag?}|{id!}", "{id|{tag?}"])
+def test_invalid_optional_layout_is_a_syntax_error(pattern: str) -> None:
+    with pytest.raises(PatternSyntaxError):
+        Format(pattern)
+
+
+@pytest.mark.parametrize("separator", [" | ", " = ", " :: "])
+def test_blank_required_edges_preserve_the_full_layout(separator: str) -> None:
+    from pydantic import TypeAdapter, ValidationError
+
+    class Person(BaseModel):
+        name: str
+        age: int | None = None
+
+    for pattern, text in [
+        ("{name}" + separator + "{age?}", separator + "42"),
+        ("{age?}" + separator + "{name}", "42" + separator),
+    ]:
+        parser = Format(pattern)
+        assert parser.parse(text) == {"name": "", "age": "42"}
+        adapter = TypeAdapter(Annotated[Person, parser])
+        assert adapter.validate_python(text) == Person(name="", age=42)
+        with pytest.raises(ValidationError) as error:
+            adapter.validate_python(text.replace("42", "invalid"))
+        assert error.value.errors()[0]["loc"] == ("age",)
+        assert parser.parse(separator) == {"name": ""}
+
+
+def test_blank_required_edges_and_omitted_middle() -> None:
+    parser = Format("{name} | {age?} | {city}")
+    assert parser.parse(" | London") == {"name": "", "city": "London"}
+    assert parser.parse("Ada | ") == {"name": "Ada", "city": ""}
+
+
+@pytest.mark.parametrize(
+    ("pattern", "text"),
+    [
+        ("{name} | {age?} / {city?}", " | bad"),
+        ("{age?} / {city?} | {name}", "bad | "),
+    ],
+)
+def test_blank_required_edge_in_partial_layout(pattern: str, text: str) -> None:
+    from pydantic import TypeAdapter, ValidationError
+
+    class Person(BaseModel):
+        name: str
+        age: int | None = None
+        city: str | None = None
+
+    parser = Format(pattern)
+    assert parser.parse(text) == {"name": "", "age": "bad"}
+    adapter = TypeAdapter(Annotated[Person, parser])
+    with pytest.raises(ValidationError) as caught:
+        adapter.validate_python(text)
+    assert caught.value.errors()[0]["loc"] == ("age",)
+    assert adapter.validate_python(text.replace("bad", "42")) == Person(name="", age=42)

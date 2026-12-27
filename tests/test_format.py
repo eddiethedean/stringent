@@ -75,3 +75,10 @@ def test_disjoint_capture_paths_remain_distinct() -> None:
     }
     with pytest.raises(PatternSyntaxError):
         Format("{person[]}")
+
+
+def test_nested_captures_trim_text_at_every_depth() -> None:
+    parser = Format("{user[name]}|{user[address][city]}|{user[age]:d}")
+    assert parser.parse(" Ada  |  London  |42") == {
+        "user": {"name": "Ada", "address": {"city": "London"}, "age": 42}
+    }

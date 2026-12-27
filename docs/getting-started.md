@@ -1,10 +1,10 @@
 # Getting started
 
-Declare a string format on a Pydantic model, then validate text and dictionaries with the same `model_validate()` call.
+Use `Annotated` to define a reusable input type that accepts text and dictionaries.
 
 ## Installation
 
-Stringent requires Python 3.11 or later. Pip installs Pydantic 2.5 or later and formatparse 0.8.9 or later automatically.
+Stringent requires Python 3.11 or later. Pip installs Pydantic 2.14.4 or later and formatparse 0.8.9 or later automatically.
 
 ```bash
 python -m pip install stringent
@@ -15,32 +15,38 @@ python -m pip install stringent
 | Task | Start with |
 | --- | --- |
 | Extract a dictionary | `Format(pattern).parse(text)` |
-| Accept text wherever a model is validated | `ParsableModel` with a class-level `parser` |
+| Validate a standalone record | `TypeAdapter(ParsedReading).validate_python(data)` |
 | Parse one field on an existing model | `Annotated[Reading, Format(pattern)]` |
 | Validate a list without a wrapper model | `TypeAdapter(list[ParsedReading]).validate_python(rows)` |
-| Accept several formats | `Json() \| Format(pattern)` |
+| Accept several text formats | `Format(first) \| Format(second)` |
+| Decode a JSON-encoded field | Pydantic’s `Json[T]` |
+| Accept JSON object strings and text patterns together | Stringent’s `Json() \| Format(pattern)` |
 | Inspect invalid fields | Catch `ValidationError` and call `exc.errors()` |
 | Validate a complete JSON document | Pydantic’s `model_validate_json` |
 
 The [fields and collections guide](basic-usage.md) defines `Reading` and `ParsedReading`. Attaching a parser to a field leaves the enclosing `BaseModel` API unchanged.
 
-## Give a model its own parser
+## Validate a record
 
-Define a field for each named placeholder. Call `model_validate` for both text and dictionaries.
+Define a field for each named placeholder. Build a `TypeAdapter` once and reuse it for both text and dictionaries.
 
 ```python
-from stringent import Format, ParsableModel
+from typing import Annotated
+from pydantic import BaseModel, TypeAdapter
+from stringent import Format
 
 
-class Sensor(ParsableModel):
-    parser = Format("{station}={value}")
+class Reading(BaseModel):
     station: str
     value: float
 
 
-sensor = Sensor.model_validate("oak=3.5")
-print(sensor.station, sensor.value)
-assert sensor == Sensor.model_validate({"station": "oak", "value": 3.5})
+ParsedReading = Annotated[Reading, Format("{station}={value}")]
+reading_adapter = TypeAdapter(ParsedReading)
+
+reading = reading_adapter.validate_python("oak=3.5")
+print(reading.station, reading.value)
+assert reading == reading_adapter.validate_python({"station": "oak", "value": 3.5})
 ```
 
 **Output:**
@@ -57,8 +63,8 @@ Call the parser directly to inspect the fields before validation.
 ```python
 from stringent import Format
 
-reading = Format("{station}={value}")
-print(dict(sorted(reading.parse("oak=3.5").items())))
+pattern = Format("{station}={value}")
+print(dict(sorted(pattern.parse("oak=3.5").items())))
 ```
 
 **Output:**

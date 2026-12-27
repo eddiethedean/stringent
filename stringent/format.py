@@ -29,6 +29,13 @@ def _check_captures(compiled: formatparse.FormatParser, optional: Counter[str]) 
                 raise PatternSyntaxError(f"Field {name[:index]!r} conflicts with {name!r}")
 
 
+def _trim(value: Any) -> Any:
+    """Apply the same whitespace rules to direct and bracketed captures."""
+    if isinstance(value, dict):
+        return {key: _trim(item) for key, item in value.items()}
+    return value.strip() if isinstance(value, str) else value
+
+
 def _possible_suffix(pattern: str, text: str) -> bool:
     """Prune only definite mismatches. A probe cannot establish a conversion failure."""
     check = suffix_pattern(pattern)
@@ -63,15 +70,22 @@ class Format(Parser):
             if result is None and self._optional and _possible_suffix(self.pattern, text):
                 for variation in variations(self.pattern, text):
                     normalized, optional = split_pattern(variation)
-                    candidate = strip_input(variation, value) if optional else value.strip()
-                    result = compile_variation(normalized).parse(candidate)
+                    candidate = (
+                        strip_input(variation, value, original=self.pattern)
+                        if optional
+                        else text.strip()
+                    )
+                    compiled = compile_variation(normalized)
+                    result = compiled.parse(candidate)
+                    if result is None and not optional and candidate != value:
+                        result = compiled.parse(value)
                     if result is not None:
                         break
         except (ValueError, OverflowError) as exc:
             raise ParseConversionError(str(exc)) from exc
         if result is None:
             raise ParseMismatch(f"Input does not match pattern {self.pattern!r}")
-        parsed = {k: v.strip() if isinstance(v, str) else v for k, v in result.named.items()}
+        parsed = {k: _trim(v) for k, v in result.named.items()}
         for name in self._optional:
             if parsed.get(name) == "":
                 del parsed[name]

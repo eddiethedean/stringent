@@ -1,13 +1,13 @@
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Annotated, Any
 from unittest.mock import patch
 
 import formatparse
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from stringent import Format, ParsableModel
+from stringent import Format
 from stringent._cache import compile_format, compile_variation
 from stringent._optional import _plan
 
@@ -23,16 +23,17 @@ def cold_caches() -> Iterator[None]:
 
 
 def test_model_pattern_reuse_after_validation_failure() -> None:
-    class Entry(ParsableModel):
-        parser = Format("row={number}")
+    class Entry(BaseModel):
         number: int
 
+    entry_adapter = TypeAdapter(Annotated[Entry, Format("row={number}")])
+
     with patch.object(formatparse, "compile", wraps=formatparse.compile) as compile_pattern:
-        assert Entry.model_validate("row=1").model_dump() == {"number": 1}
-        assert Entry.model_validate("row=2").model_dump() == {"number": 2}
+        assert entry_adapter.validate_python("row=1").model_dump() == {"number": 1}
+        assert entry_adapter.validate_python("row=2").model_dump() == {"number": 2}
         with pytest.raises(ValidationError):
-            Entry.model_validate("row=bad")
-        assert Entry.model_validate("row=3") == Entry(number=3)
+            entry_adapter.validate_python("row=bad")
+        assert entry_adapter.validate_python("row=3") == Entry(number=3)
         assert compile_pattern.call_count == 0
 
 

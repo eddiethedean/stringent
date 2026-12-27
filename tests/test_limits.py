@@ -1,13 +1,12 @@
-import sys
+from typing import Annotated
 from unittest.mock import patch
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from stringent import (
     Format,
     Json,
-    ParsableModel,
     ParseConversionError,
     ParseLimitError,
     ParseMismatch,
@@ -46,25 +45,25 @@ def test_invalid_numeric_tail_pruned_before_fallback() -> None:
 
 
 def test_json_conversion_and_limit_errors_stop_fallback() -> None:
-    class Guarded(ParsableModel):
-        parser = Json() | Format("{name}")
+    class Guarded(BaseModel):
         count: int
 
-    if limit := sys.get_int_max_str_digits():
-        boundary = '{"count":' + "9" * limit + "}"
-        assert Json().parse(boundary) == {"count": 10**limit - 1}
-        oversized = '{"count":' + "9" * (limit + 1) + "}"
-        with pytest.raises(ParseConversionError):
-            Json().parse(oversized)
-        with pytest.raises(ValidationError) as caught:
-            Guarded.model_validate(oversized)
-        assert caught.value.errors()[0]["type"] == "parse_conversion"
-    # The C decoder's nesting threshold varies by Python version and platform.
-    with patch("stringent.json.json.loads", side_effect=RecursionError):
-        with pytest.raises(ParseLimitError):
-            Json().parse("{}")
-        with pytest.raises(ParseLimitError):
-            Guarded.model_validate("{}")
+    guarded_adapter = TypeAdapter(Annotated[Guarded, Json() | Format("{name}")])
+
+    valid = '{"count":' + "9" * 4300 + "}"
+    assert Json().parse(valid) == {"count": 10**4300 - 1}
+    oversized = '{"count":' + "9" * 5000 + "}"
+    with pytest.raises(ParseConversionError):
+        Json().parse(oversized)
+    with pytest.raises(ValidationError) as caught:
+        guarded_adapter.validate_python(oversized)
+    assert caught.value.errors()[0]["type"] == "parse_conversion"
+
+    nested = '{"count":' + "[" * 250 + "0" + "]" * 250 + "}"
+    with pytest.raises(ParseLimitError):
+        Json().parse(nested)
+    with pytest.raises(ParseLimitError):
+        guarded_adapter.validate_python(nested)
 
 
 def test_layout_limit() -> None:
@@ -97,9 +96,10 @@ def test_step_limit() -> None:
     with pytest.raises(ParseLimitError, match="32768 search steps"):
         chain.parse(exhausted)
 
-    class Row(ParsableModel):
-        parser = chain
+    class Row(BaseModel):
         raw: str
 
+    row_adapter = TypeAdapter(Annotated[Row, chain])
+
     with pytest.raises(ParseLimitError, match="32768 search steps"):
-        Row.model_validate(exhausted)
+        row_adapter.validate_python(exhausted)

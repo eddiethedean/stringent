@@ -15,6 +15,10 @@ assert Format("{}={value}").parse("city=Lima") == {"value": "Lima"}
 
 Stringent trims outer input whitespace and text captures. Spaces in a separator matter. For example, `{name} | {age}` expects spaces around the bar. Double literal braces as `{{` and `}}`. Repeating a name requires matching text. An unnamed capture consumes input without adding a key.
 
+## Delimiters inside values
+
+`Format` treats separators literally. Quotation marks do not protect a comma inside a name. For quoted CSV such as `"Doe, Jane",31`, use Python’s `csv.reader` or `csv.DictReader` first and validate the resulting dictionary with `model_validate`. For irregular spacing around a simple delimiter, omit the spaces in the pattern. Stringent trims the captured text.
+
 ## Typed captures
 
 Use `{name:specifier}` to convert during extraction. Plain captures stay strings until model validation. Typed captures are useful when Pydantic runs in strict mode.
@@ -53,6 +57,24 @@ address = Format("{street}, {unit?}, {city}")
 assert address.parse("Main St, London") == {"street": "Main St", "city": "London"}
 assert address.parse("Main St, 4, London")["unit"] == "4"
 assert address.parse("Main St, , London") == {"street": "Main St", "city": "London"}
+```
+
+**Watch for silent fallback.** A missing space can change which fields you receive. If the separator fails to match, the shorter layout can consume the entire record. A model with a default age could accept that record without reporting an error.
+
+```python
+from stringent import Format
+
+spaced = Format("{name}, {age?}")
+flexible = Format("{name},{age?}")
+print(spaced.parse("Ada,31"))
+print(flexible.parse("Ada,31")["age"])
+assert flexible.parse("Ada, 31") == flexible.parse("Ada,31")
+```
+
+**Output:**
+```
+{'name': 'Ada,31'}
+31
 ```
 
 Only plain `{name?}` placeholders enable optional matching. `{age?:d}` cannot omit the number. For a typed optional value, try the typed layout first and an explicit shorter layout second.

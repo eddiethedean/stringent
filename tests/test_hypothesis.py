@@ -221,7 +221,7 @@ def test_parse_pattern_very_long_strings(length: int) -> None:
     assert result["value"] == long_text
 
 
-# Property-based tests for Chain
+# Property-based tests for parser composition
 
 
 @given(
@@ -312,16 +312,17 @@ def test_chained_pattern_order_independence(name: str, city: str) -> None:
 )
 def test_chained_pattern_associativity(name: str, age: int, city: str) -> None:
     """Test that chaining is associative."""
-    p1 = Format("{name} | {age}")
-    p2 = Format("{name} {age}")
-    p3 = Format("{name}-{age}")
+    p1 = Format("{name} | {age} | {city}")
+    p2 = Format("{name} {age} {city}")
+    p3 = Format("{name}-{age}-{city}")
 
     chained1 = (p1 | p2) | p3
     chained2 = p1 | (p2 | p3)
 
-    # Both should have the same patterns
-    assert len(chained1.patterns) == len(chained2.patterns)
-    assert len(chained1.patterns) == 3
+    assert chained1 == chained2
+    for sep in (" | ", " ", "-"):
+        value = sep.join((name, str(age), city))
+        assert chained1.parse(value) == chained2.parse(value)
 
 
 # Property-based tests for Regex
@@ -450,9 +451,9 @@ class ModelWithPattern(ParsableModel):
 
 @given(st.integers(), safe_text, st.integers(min_value=0, max_value=120))
 def test_parsable_model_class_defined_pattern(record_id: int, name: str, age: int) -> None:
-    """Test ParsableModel.parse() with class-defined patterns."""
+    """Test ParsableModel.model_validate() with class-defined patterns."""
     input_str = f"{record_id} | {name} | {age}"
-    record = ModelWithPattern.parse(input_str)
+    record = ModelWithPattern.model_validate(input_str)
 
     assert record.id == record_id
     # parse library strips whitespace
@@ -479,7 +480,7 @@ def test_error_recovery_collects_errors(name: str, city: str) -> None:
 
     # Use invalid age to trigger error
     input_str = f"{name} | invalid | {city}"
-    result = ErrorModel.try_parse(input_str)
+    result = ErrorModel.try_validate(input_str)
 
     assert isinstance(result, ParseResult)
     assert len(result.errors) > 0
@@ -502,9 +503,9 @@ def test_error_recovery_vs_normal_parsing(name: str, age: int, city: str) -> Non
     input_str = f"{name} | {age} | {city}"
 
     # Normal parsing
-    record1 = TestModel.parse(input_str)
+    record1 = TestModel.model_validate(input_str)
 
-    result = TestModel.try_parse(input_str)
+    result = TestModel.try_validate(input_str)
     assert result.ok
     assert result.unwrap() == record1
 

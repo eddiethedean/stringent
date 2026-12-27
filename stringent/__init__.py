@@ -12,12 +12,11 @@ from stringent.errors import (
 )
 from stringent.json import Json
 from stringent.models import ParsableModel
-from stringent.patterns import Chain, Format, Parser, Pattern
+from stringent.patterns import Format, Parser
 from stringent.recovery import ParseError, ParseResult
 from stringent.regex import Regex
 
 __all__ = [
-    "Chain",
     "Format",
     "Json",
     "ParsableModel",
@@ -28,7 +27,6 @@ __all__ = [
     "ParseMismatch",
     "ParseResult",
     "Parser",
-    "Pattern",
     "PatternSyntaxError",
     "Regex",
     "StringentError",

@@ -31,3 +31,7 @@ Regex(r"(\d+)")
 ```
 
 Unnamed captures do not provide field names. Use `(?P<id>...)` to map text to an `id` field. Pydantic can convert the captured string to an integer in its default validation mode.
+
+## Next steps
+
+[Combine parsers](chaining.md) or [write a custom parser](advanced-patterns.md#custom-parsers).

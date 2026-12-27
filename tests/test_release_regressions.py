@@ -51,33 +51,31 @@ class Guarded(ParsableModel):
 @example("new:A:7", False)
 @example("A:bad", False)
 def test_validation_equivalence(text: str, strict: bool) -> None:
-    parsed = Guarded.try_parse(text, strict=strict)
-    validated = Guarded.try_validate(text, strict=strict)
-    assert parsed == validated
+    parsed = Guarded.try_validate(text, strict=strict)
     try:
         expected = Guarded.model_validate(text, strict=strict)
     except ValidationError as exc:
         assert not parsed.ok
-        assert parsed.errors[0].type == exc.errors()[0]["type"]
-        with pytest.raises((ValidationError, ParseMismatch, ParseConversionError)):
-            Guarded.parse(text, strict=strict)
+        assert [e.type for e in parsed.errors] == [e["type"] for e in exc.errors()]
     else:
         assert parsed.ok
-        assert expected == parsed.unwrap() == Guarded.parse(text, strict=strict)
+        assert expected == parsed.unwrap()
 
 
-def test_override_is_scoped_to_root_and_preserves_raw_validation() -> None:
-    parser = Format("{name}={count}")
-    assert Guarded.try_parse("#blocked=7", parser=parser).errors[0].type == "value_error"
-    assert Guarded.parse("new:A=7", parser=parser).count == 7
-    assert Guarded.try_parse("new:A=bad", parser=parser).partial == {"name": "A"}
+def test_recovery_is_scoped_to_root_and_preserves_raw_validation() -> None:
+    assert Guarded.try_validate("#blocked:7").errors[0].type == "value_error"
+    assert Guarded.model_validate("new:A:7").count == 7
+    assert Guarded.try_validate("new:A:bad").partial == {"name": "A"}
 
     class Tree(ParsableModel):
-        parser = Format("{name}")
+        parser = Json() | Format("{name}")
         name: str
         child: "Tree | None" = None
 
-    assert Tree.parse('{"name":"A","child":"B"}', parser=Json()).child == Tree(name="B")
+    assert Tree.model_validate('{"name":"A","child":"B"}').child == Tree(name="B")
+    failed = Tree.try_validate('{"name":"A","child":{"name":1}}')
+    assert failed.partial == {"name": "A"}
+    assert failed.errors[0].field == "child.name"
 
 
 @given(
@@ -115,12 +113,11 @@ def test_backend_conversion_errors_stop_fallback() -> None:
         parser = Format("{date:ti}") | Format("{date}")
         date: Any
 
-    with pytest.raises(ParseConversionError):
-        Event.parse("2024-02-31")
+    with pytest.raises(ValidationError):
+        Event.model_validate("2024-02-31")
     with pytest.raises(ParseConversionError):
         (Format("{date:ti}") | Format("{date}")).parse("2024-02-31")
-    for recover in (Event.try_parse, Event.try_validate):
-        assert recover("2024-02-31").errors[0].type == "parse_conversion"
+    assert Event.try_validate("2024-02-31").errors[0].type == "parse_conversion"
 
 
 def test_json_limits_are_recoverable() -> None:
@@ -133,7 +130,7 @@ def test_json_limits_are_recoverable() -> None:
     with patch("stringent.json.json.loads", side_effect=RecursionError):
         with pytest.raises(ParseLimitError):
             Json().parse("{}")
-        assert Guarded.try_parse("{}").errors[0].type == "parse_limit"
+        assert Guarded.try_validate("{}").errors[0].type == "parse_limit"
 
 
 def test_recovery_distinguishes_invalid_and_string_keys() -> None:
@@ -197,9 +194,9 @@ def test_nested_key_errors_exclude_owning_input(by_alias: bool, bad_key: str | i
     assert result.errors[0].type == ("invalid_key" if bad_key == 7 else "extra_forbidden")
 
 
-def test_override_survives_wrap_retry() -> None:
+def test_recovery_survives_wrap_retry() -> None:
     class Retry(ParsableModel):
-        parser = Format("{name}")
+        parser = Format("name={name}")
         name: str
 
         @model_validator(mode="wrap")
@@ -212,16 +209,15 @@ def test_override_survives_wrap_retry() -> None:
                     return handler(value[1:])
                 raise
 
-    parser = Format("name={name}")
-    assert Retry.parse("~name=Alice", parser=parser).name == "Alice"
-    assert Retry.try_parse("~name=Alice", parser=parser).unwrap().name == "Alice"
-    assert not Retry.try_parse("~invalid", parser=parser).ok
-    assert Retry.model_validate("name=Alice").name == "name=Alice"
+    assert Retry.model_validate("~name=Alice").name == "Alice"
+    assert Retry.try_validate("~name=Alice").unwrap().name == "Alice"
+    assert not Retry.try_validate("~invalid").ok
+    assert Retry.model_validate("name=Alice").name == "Alice"
 
 
-def test_reentrant_validation_does_not_inherit_or_consume_override() -> None:
+def test_reentrant_validation_does_not_overwrite_recovery() -> None:
     class Row(ParsableModel):
-        parser = Format("item={n}")
+        parser = Format("item={n}") | Format("nested={n}") | Format("copy={n}")
         n: int
 
         @model_validator(mode="before")
@@ -229,12 +225,12 @@ def test_reentrant_validation_does_not_inherit_or_consume_override() -> None:
         def check(cls, value: Any) -> Any:
             if isinstance(value, str) and value.startswith("copy="):
                 assert cls.model_validate("item=1").n == 1
-                assert cls.try_parse("nested=2", parser=Format("nested={n}")).unwrap().n == 2
+                assert cls.try_validate("nested=2").unwrap().n == 2
             return value
 
-    override = Format("copy={n}")
-    assert Row.parse("copy=3", parser=override).n == 3
-    assert Row.try_parse("copy=4", parser=override).unwrap().n == 4
+    assert Row.model_validate("copy=3").n == 3
+    assert Row.try_validate("copy=4").unwrap().n == 4
+    assert Row.try_validate("copy=bad").errors[0].input == "bad"
 
 
 @given(

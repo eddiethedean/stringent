@@ -18,7 +18,7 @@ class ParseLimitError(StringentError):
 
 
 class ParseConfigError(StringentError):
-    """A parser is missing or violates the parser contract."""
+    """A parser configuration or return value violates the parser contract."""
 
 
 class ParseConversionError(StringentError, ValueError):

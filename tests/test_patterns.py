@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from stringent import Chain, Format
+from stringent import Format
 from tests.sample_models import Record
 
 
@@ -87,15 +87,6 @@ def test_parse_pattern_or_with_invalid_type() -> None:
     assert result is NotImplemented
 
 
-def test_parse_pattern_ror_with_invalid_type() -> None:
-    """Test that Format.__ror__ with invalid_type returns NotImplemented."""
-
-    pattern = Format("{name}")
-    # Call __ror__ directly to test the NotImplemented path
-    result = pattern.__ror__(42)  # int is not a Format
-    assert result is NotImplemented
-
-
 def test_parse_pattern_type_error() -> None:
     """Test that Format.parse raises TypeError for non-string values."""
     pattern = Format("{name} | {age}")
@@ -108,20 +99,6 @@ def test_parse_pattern_type_error() -> None:
 
     with pytest.raises(TypeError, match="Expected string"):
         pattern.parse({"name": "Alice"})  # type: ignore[arg-type]
-
-
-def test_parse_pattern_ror_with_valid_type() -> None:
-    """Test that Format.__ror__ with valid Format works correctly."""
-    pattern1 = Format("{name}")
-    pattern2 = Format("{age}")
-
-    # Call __ror__ directly: pattern2.__ror__(pattern1) means pattern1 | pattern2
-    result = pattern2.__ror__(pattern1)
-
-    assert isinstance(result, Chain)
-    assert len(result.patterns) == 2
-    assert result.patterns[0] == pattern1
-    assert result.patterns[1] == pattern2
 
 
 def test_parse_with_non_string_values() -> None:

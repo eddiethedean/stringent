@@ -1,27 +1,31 @@
 # Changelog
 
-## 0.4.0 — Unreleased
+## 0.4.0
 
 ### Breaking changes
 
 - Python 3.11 is the minimum. Stringent uses Pydantic 2 and formatparse 0.8.8 or newer.
-- Import `Format`, `Json`, `Regex` and `Chain` from `stringent`. The lowercase factories, previous pattern class names and `stringent.parser` module have been removed.
-- Put field parsers in `Annotated` metadata. A parser assigned as a field default on `ParsableModel` raises `ParseConfigError`. Use the class variable `parser` for a model's input formats. This replaces private flags, the draft `ParseConfig` and `JsonParsableModel`.
-- Use Pydantic's `model_validate_json` for JSON documents. Pass `parser=` for a per-call override to `parse` or `try_parse`.
+- Import `Format`, `Json` and `Regex` from `stringent`. Compose parsers with `|`. Subclass `Parser` for custom extraction.
+- Use `Annotated` for fields and the `parser` class variable on `ParsableModel` for whole records. Declare accepted formats once.
+- Use Pydantic’s `model_validate` for both strings and dictionaries, and `model_validate_json` for JSON documents. Direct parser calls extract dictionaries.
 - A chain advances only on `ParseMismatch`. Validation errors keep their field paths. Regexes must match the entire trimmed input.
-- `try_parse` and `try_validate` always return a typed `ParseResult`. Check `ok`, call `unwrap()` for the model, and use `partial` and `errors` for failures. `strict` controls Pydantic coercion.
+- `try_validate` always returns a typed `ParseResult`. Direct truth testing raises `TypeError`. Check `ok`, call `unwrap()` for the model, and use `partial` and `errors` for failures. `strict` controls Pydantic coercion.
 - The development extra has moved to locked uv groups. Use `uv sync --locked --all-groups`.
 
 See the [migration guide](docs/user-guides/migration-guide.md) for replacements and examples.
 
 ### Review fixes
 
-- Per-call parsers survive validator retries and stay local to the root call during recursive and reentrant validation.
+- Custom parsers must inherit from `Parser` and provide a callable `parse` method. Invalid configurations fail before validation.
+- Recovery preserves original top-level mapping values even when model validators replace or mutate the input.
+- FastAPI examples use FastAPI 0.169.0 or later with HTTPX2.
+
+- Recovery tracks the root input across validator retries and recursive or reentrant validation.
 - Nested key failures now exclude the owning input from partial data, including fields supplied by alias.
 - Blank leading optional fields accept tabs and newlines after the delimiter.
 - Recovery results support deep copies and Pydantic field defaults while keeping partial mappings read-only.
 
-- Raising and recovery methods apply the same before validators to raw input. Failed built-in conversions raise `ParseConversionError` or return a `parse_conversion` diagnostic.
+- Raising and recovery methods apply the same before validators to raw input. Failed conversions raise `ParseConversionError` during direct extraction and produce a `parse_conversion` diagnostic during validation.
 - Optional layouts respect the format backend's whitespace rules. Recovery keeps valid aliased fields and excludes invalid keys.
 - Result construction enforces consistent success and failure states. Partial data is read-only at the top level.
 - The source archive includes the test helpers and documentation. CI tests the unpacked archive.

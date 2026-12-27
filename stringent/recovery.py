@@ -46,6 +46,9 @@ class ParseResult(Generic[T]):
         # so copies and deserialized results retain the read-only mapping.
         return type(self), (self.value, dict(self.partial), self.errors)
 
+    def __bool__(self) -> bool:
+        raise TypeError("Check result.ok explicitly to determine validation success")
+
     @property
     def ok(self) -> bool:
         """Whether validation succeeded."""

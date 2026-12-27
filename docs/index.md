@@ -2,10 +2,10 @@
 
 Turn text into a validated Pydantic model. The same model can accept a dictionary from another source.
 
-**0.4.0 preview** — The examples require Python 3.11 or later and the new 0.4.0 API. The 0.3.1 release on PyPI lacks `Format` and `Json`. Until 0.4.0 is published, install this revision with Git available.
+Stringent requires Python 3.11 or later. Pip installs Pydantic 2 and formatparse automatically.
 
 ```bash
-python -m pip install "stringent @ git+https://github.com/eddiethedean/stringent.git@a509acb63916b133d07433a12bde20803eeb12ea"
+python -m pip install stringent
 ```
 
 ```python
@@ -18,7 +18,7 @@ class Reading(ParsableModel):
     value: float
 
 
-reading = Reading.parse("oak=3.5")
+reading = Reading.model_validate("oak=3.5")
 print(reading.model_dump())
 assert reading == Reading.model_validate({"station": "oak", "value": 3.5})
 ```

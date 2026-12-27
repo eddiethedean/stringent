@@ -10,7 +10,7 @@ import formatparse
 import pytest
 from pydantic import ValidationError
 
-from stringent import Chain, Format, Json, ParsableModel, ParseLimitError, ParseMismatch, Regex
+from stringent import Format, Json, ParsableModel, ParseLimitError, ParseMismatch, Parser, Regex
 from stringent._cache import compile_format
 
 
@@ -40,13 +40,13 @@ class Later(Item):
     pass
 
 
-class Custom:
+class Custom(Parser):
     def parse(self, value: str) -> dict[str, int]:
         return {"number": len(value)}
 
 
 class CustomRecord(ParsableModel):
-    item: Annotated[Item | None, Chain([Custom()])]
+    item: Annotated[Item | None, Custom()]
 
 
 def test_typed_config_and_inherited_fields() -> None:
@@ -55,8 +55,8 @@ def test_typed_config_and_inherited_fields() -> None:
     )
     assert Child.model_validate({"item": None, "nested": None}).item is None
     assert Child.model_validate({"item": '{"number": 2}'}).item == Item(number=2)
-    assert Item.parse("item:4") == Item.model_validate('{"number":4}')
-    assert Item.parse("n=4", parser=Format("n={number}")) == Item(number=4)
+    assert Item.model_validate("item:4") == Item.model_validate('{"number":4}')
+    assert Item.model_validate(Format("n={number}").parse("n=4")) == Item(number=4)
     assert "parser" not in Item.model_fields
 
 
@@ -94,9 +94,9 @@ def test_custom_parser_and_no_placeholder_compilation() -> None:
 def test_concurrent_cache_reuse_and_eviction() -> None:
     compile_format.cache_clear()
     with ThreadPoolExecutor(max_workers=4) as pool:
-        assert list(pool.map(lambda i: Item.parse(f"item:{i}").number, range(100))) == list(
-            range(100)
-        )
+        assert list(
+            pool.map(lambda i: Item.model_validate(f"item:{i}").number, range(100))
+        ) == list(range(100))
     initial = compile_format("item:{number}")
     for i in range(130):
         compile_format(str(i) + "={number}")

@@ -12,7 +12,7 @@ class Entry(ParsableModel):
 
 
 def test_model(benchmark):
-    assert benchmark(Entry.parse, "7 | Rome") == Entry(id=7, city="Rome")
+    assert benchmark(Entry.model_validate, "7 | Rome") == Entry(id=7, city="Rome")
 
 
 @pytest.mark.parametrize("count", [6, 10, 20])

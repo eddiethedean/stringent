@@ -1,9 +1,9 @@
 # FastAPI integration
 
-Follow the [0.4.0 installation instructions](getting-started.md#installation) first, then install FastAPI. No custom request decoder is required.
+Follow the [0.4.0 installation instructions](getting-started.md#installation) first, then install FastAPI and the HTTP client used by `TestClient`. No custom request decoder is required.
 
 ```bash
-python -m pip install fastapi
+python -m pip install "fastapi>=0.169.0" "httpx2>=2"
 ```
 
 ## Accept mixed input
@@ -12,6 +12,7 @@ python -m pip install fastapi
 from typing import Annotated
 
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from stringent import Format, Json
 
@@ -34,8 +35,15 @@ def create_team(team: Team) -> Team:
 
 
 payload = {"members": ["Alice | 30", {"name": "Bob", "age": 25}]}
-response = create_team(Team.model_validate(payload))
-assert response.model_dump()["members"][0] == {"name": "Alice", "age": 30}
+client = TestClient(app)
+response = client.post("/teams", json=payload)
+assert response.status_code == 200
+print(response.status_code, response.json()["members"])
+```
+
+**Output:**
+```
+200 [{'name': 'Alice', 'age': 30}, {'name': 'Bob', 'age': 25}]
 ```
 
 ## Inspect the contract
@@ -50,21 +58,22 @@ assert {"type": "string"} in inputs["anyOf"]
 assert "anyOf" not in outputs
 ```
 
-The request accepts strings and objects. Responses serialize validated members as objects. Component names depend on FastAPI's input and output schema settings. The example uses the project's locked FastAPI version.
+The request accepts strings and objects. Responses serialize validated members as objects. Component names depend on FastAPI's input and output schema settings. The example uses separate input and output schemas, the default in FastAPI 0.169.0.
 
 ## Report nested failures
 
-**Continue with `Team` from Accept mixed input.**
+**Continue with `client` from Accept mixed input.**
 
 ```python
-from pydantic import ValidationError
-
-try:
-    Team.model_validate({"members": ["Alice | unknown"]})
-except ValidationError as exc:
-    assert exc.errors()[0]["loc"] == ("members", 0, "age")
-else:
-    raise AssertionError("Expected an invalid age")
+invalid = client.post("/teams", json={"members": ["Alice | unknown"]})
+assert invalid.status_code == 422
+issue = invalid.json()["detail"][0]
+print(invalid.status_code, issue["loc"], issue["type"])
 ```
 
-FastAPI handles ordinary Pydantic request validation errors. If your application accepts complex optional layouts, decide how to report `ParseLimitError` in an application exception handler.
+**Output:**
+```
+422 ['body', 'members', 0, 'age'] int_parsing
+```
+
+FastAPI prefixes the Pydantic location with `body`. The index `0` identifies the first member. For complex optional layouts, decide how to report `ParseLimitError` in an application exception handler. See [error handling](error-handling.md#failure-matrix).

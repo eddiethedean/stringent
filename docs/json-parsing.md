@@ -12,7 +12,7 @@ class User(ParsableModel):
     age: int
 
 
-user = User.parse('{"name":"Alice","age":30}')
+user = User.model_validate('{"name":"Alice","age":30}')
 assert user == User.model_validate("Alice | 30")
 assert user == User.model_validate_json('{"name":"Alice","age":30}')
 ```
@@ -40,10 +40,14 @@ assert Envelope.model_validate({"user": user.model_dump()}).user == user
 **Continue with `User` from the first example.**
 
 ```python
-result = User.try_parse('{"name":"Alice","age":[]}')
+result = User.try_validate('{"name":"Alice","age":[]}')
 assert not result.ok
 assert result.partial == {"name": "Alice"}
 assert result.errors[0].field == "age"
 ```
 
 Once an object has been decoded, a field validation error ends processing for that chain. Put `Json()` before generic format patterns to preserve JSON value types.
+
+## Next steps
+
+[Handle nested failures](error-handling.md) or [accept mixed requests in FastAPI](fastapi-integration.md).

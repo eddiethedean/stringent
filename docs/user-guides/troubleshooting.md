@@ -6,7 +6,7 @@
 
 ## A string bypasses a custom parser
 
-A structural `Parser` may be used as a model parser or inside `Chain`. Subclass `Pattern` to use a custom parser directly as Pydantic metadata. See [custom parsers](../advanced-patterns.md#custom-parsers).
+Subclass `Parser` and implement `parse(self, value: str)`. This gives your parser the Pydantic hooks needed by `Annotated`. See [custom parsers](../advanced-patterns.md#custom-parsers).
 
 ## An integer fails strict validation
 
@@ -18,6 +18,14 @@ from stringent import Format
 assert Format("{age}").parse("31") == {"age": "31"}
 assert Format("{age:d}").parse("31") == {"age": 31}
 ```
+
+## An optional field disappears
+
+Inspect the dictionary from `Format.parse` before validation. With `"{name}, {age?}"` the input `"Ada,31"` can become a single name. Use `"{name},{age?}"` for both spacings. A broad fallback such as `Format("{name}")` can also swallow invalid ages. Use an optional text capture and validate the age as an integer. See [optional fields](../format-syntax.md#optional-fields).
+
+## A delimiter occurs inside a value
+
+Use Python’s `csv` module for quoted CSV. For a log format with a known boundary, use [named regex groups](../regex-parsing.md) to specify exactly what each field can contain.
 
 ## A later parser never runs
 

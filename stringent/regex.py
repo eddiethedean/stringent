@@ -5,11 +5,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from stringent.errors import ParseMismatch, PatternSyntaxError
-from stringent.patterns import Pattern
+from stringent.patterns import Parser
 
 
 @dataclass(frozen=True, slots=True)
-class Regex(Pattern):
+class Regex(Parser):
     """Match the entire trimmed input with a regex containing named groups."""
 
     pattern: str

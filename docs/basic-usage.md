@@ -47,7 +47,12 @@ class Reading(BaseModel):
 ParsedReading = Annotated[Reading, Format("{station}={value}")]
 adapter = TypeAdapter(list[ParsedReading])
 rows = adapter.validate_python(["oak=3.5", {"station": "pine", "value": 8}])
-assert [row.value for row in rows] == [3.5, 8.0]
+print([row.value for row in rows])
+```
+
+**Output:**
+```
+[3.5, 8.0]
 ```
 
 ## Field parsing and aliases
@@ -92,3 +97,7 @@ assert TypeAdapter(StrictPerson).validate_python("Ada | 31", strict=True).age ==
 ```
 
 With `strict=True` a plain `{age}` yields a string that fails integer validation. The `:d` specifier supplies an integer before validation. Strictness and validator context propagate through nested models.
+
+## Next steps
+
+[Combine multiple formats](chaining.md) or [validate an API request](fastapi-integration.md).

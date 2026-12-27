@@ -1,9 +1,8 @@
 """Composable parsers and Pydantic Annotated metadata."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol, TypeGuard, runtime_checkable
+from typing import Any, Never
 
 import formatparse
 from pydantic import GetCoreSchemaHandler, GetJsonSchemaHandler
@@ -20,16 +19,49 @@ from stringent.errors import (
 )
 
 
-@runtime_checkable
-class Parser(Protocol):
-    """Extract named values from a string. Raise ParseMismatch to allow fallback."""
+class Parser(ABC):
+    """Subclass to extract named fields and use the parser in chains and Annotated."""
 
-    def parse(self, value: str) -> dict[str, Any]: ...
+    __slots__ = ()
+
+    @classmethod
+    def register(cls, subclass: type) -> Never:
+        # Virtual subclasses would lack composition and Pydantic hooks.
+        raise TypeError(f"Inherit from {cls.__name__} instead of using virtual subclasses")
+
+    @abstractmethod
+    def parse(self, value: str) -> dict[str, Any]:
+        """Return extracted fields or raise ParseMismatch."""
+
+    def __or__(self, other: "Parser") -> "Parser":
+        if not isinstance(other, Parser):
+            return NotImplemented
+        require_parser(self)
+        require_parser(other)
+        left = self.parsers if isinstance(self, _Chain) else (self,)
+        right = other.parsers if isinstance(other, _Chain) else (other,)
+        return _Chain(left + right)
+
+    def __get_pydantic_core_schema__(
+        self, source_type: Any, handler: GetCoreSchemaHandler
+    ) -> core_schema.CoreSchema:
+        require_parser(self)
+        return core_schema.no_info_before_validator_function(
+            lambda value: parse_input(self, value), handler(source_type)
+        )
+
+    def __get_pydantic_json_schema__(
+        self, schema: core_schema.CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        return input_schema(handler(schema), handler)
 
 
-def is_parser(obj: object) -> TypeGuard[Parser]:
-    """A runtime protocol check alone also matches classes with unbound methods."""
-    return not isinstance(obj, type) and isinstance(obj, Parser) and callable(obj.parse)
+def require_parser(value: object) -> None:
+    """Reject invalid parser definitions before processing any input."""
+    if Parser not in type(value).__mro__:
+        raise ParseConfigError("Expected a Parser instance")
+    if not callable(getattr(value, "parse", None)):
+        raise ParseConfigError("Parser.parse must be callable")
 
 
 def extract(parser: Parser, value: str) -> dict[str, Any]:
@@ -60,40 +92,8 @@ def input_schema(schema: JsonSchemaValue, handler: GetJsonSchemaHandler) -> Json
     return {"anyOf": [schema, {"type": "string"}]}
 
 
-class Pattern(ABC):
-    """Base for parsers supporting composition and native Pydantic metadata."""
-
-    __slots__ = ()
-
-    @abstractmethod
-    def parse(self, value: str) -> dict[str, Any]:
-        """Return extracted fields or raise ParseMismatch."""
-
-    def __or__(self, other: Parser) -> "Chain":
-        if is_parser(other):
-            return Chain((self, other))
-        return NotImplemented
-
-    def __ror__(self, other: object) -> "Chain":
-        if is_parser(other):
-            return Chain((other, self))
-        return NotImplemented
-
-    def __get_pydantic_core_schema__(
-        self, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> core_schema.CoreSchema:
-        return core_schema.no_info_before_validator_function(
-            lambda value: parse_input(self, value), handler(source_type)
-        )
-
-    def __get_pydantic_json_schema__(
-        self, schema: core_schema.CoreSchema, handler: GetJsonSchemaHandler
-    ) -> JsonSchemaValue:
-        return input_schema(handler(schema), handler)
-
-
 @dataclass(frozen=True, slots=True)
-class Format(Pattern):
+class Format(Parser):
     """Match named format fields, including optional placeholders such as {city?}."""
 
     pattern: str
@@ -130,30 +130,14 @@ class Format(Pattern):
         return parsed
 
 
-@dataclass(frozen=True, slots=True, init=False)
-class Chain(Pattern):
-    """Try parsers in order until one extracts a dictionary."""
-
-    patterns: tuple[Parser, ...]
-
-    def __init__(self, patterns: Sequence[Parser]) -> None:
-        if not patterns:
-            raise ParseConfigError("Chain requires at least one pattern")
-        flat: list[Parser] = []
-        for i, pattern in enumerate(patterns):
-            if not is_parser(pattern):
-                raise TypeError(f"All patterns must implement Parser, invalid index {i}")
-            if isinstance(pattern, Chain):
-                flat.extend(pattern.patterns)
-            else:
-                flat.append(pattern)
-        object.__setattr__(self, "patterns", tuple(flat))
+@dataclass(frozen=True, slots=True)
+class _Chain(Parser):
+    parsers: tuple[Parser, ...]
 
     def parse(self, value: str) -> dict[str, Any]:
-        """Advance only on ParseMismatch. Validation happens after the chain."""
-        for pattern in self.patterns:
+        for parser in self.parsers:
             try:
-                return extract(pattern, value)
+                return extract(parser, value)
             except ParseMismatch:
                 continue
         raise ParseMismatch("Input did not match any pattern")

@@ -4,7 +4,7 @@ This document outlines potential future features and improvements for the `strin
 
 ## Delivered in 0.4.0
 
-The [changelog](CHANGELOG.md) covers the parser-based interface, parser protocol, typed package, bounded optional matching, compilation caches, executable examples and release automation. The examples below are design sketches for potential extensions.
+The [changelog](CHANGELOG.md) covers the parser-based interface, parser base class, typed package, bounded optional matching, compilation caches, executable examples and release automation. The examples below are design sketches for potential extensions.
 
 ## High Priority Features
 
@@ -18,7 +18,7 @@ The [changelog](CHANGELOG.md) covers the parser-based interface, parser protocol
 
 **Example:**
 ```python
-record = Record.parse("Alice | 30 | NYC")
+record = Record.model_validate("Alice | 30 | NYC")
 serialized = record.serialize()  # Returns "Alice | 30 | NYC"
 ```
 

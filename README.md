@@ -12,19 +12,19 @@
 
 `"Alice | 30 | London"` → `Person(name='Alice', age=30, city='London')`
 
-Stringent lets the same field accept delimited text, JSON strings, regex matches and ordinary dictionaries. Declare the accepted formats once and reuse them across models, lists and APIs.
+Accept delimited text, JSON strings and ordinary dictionaries in the same field. A Pydantic `field_validator` can split a record for one model. With Stringent you can declare the format once on a type and reuse it across models, lists and API requests. Pydantic still validates the fields, locates errors and generates schemas.
 
 ## Installation
 
 Requires Python 3.11 or later. Pip installs Pydantic 2 and formatparse automatically.
 
 ```bash
-pip install stringent
+python -m pip install stringent
 ```
 
 ## Quick start
 
-Give a model a `parser` to accept a whole record as a string.
+Set `parser` once on the model. Use Pydantic’s `model_validate()` for both strings and dictionaries.
 
 ```python
 from stringent import Format, ParsableModel
@@ -37,7 +37,8 @@ class Person(ParsableModel):
     city: str
 
 
-person = Person.parse("Alice | 30 | London")
+person = Person.model_validate("Alice | 30 | London")
+assert person == Person.model_validate({"name": "Alice", "age": 30, "city": "London"})
 print(repr(person))
 ```
 
@@ -46,7 +47,19 @@ print(repr(person))
 Person(name='Alice', age=30, city='London')
 ```
 
-### Extraction and validation
+## Choose an interface
+
+| Task | Start with |
+| --- | --- |
+| Extract a dictionary | `Format(pattern).parse(text)` |
+| Accept text wherever a model is validated | `ParsableModel` with a class-level `parser`, then `Person.model_validate(data)` |
+| Parse one field on an existing model | `Annotated[Member, Format(pattern)]` |
+| Validate a list without a wrapper model | `TypeAdapter(list[ParsedMember]).validate_python(rows)` |
+| Accept several formats | `Json() \| Format(pattern)` |
+| Collect errors and partial input | `Person.try_validate(data)` |
+| Validate a complete JSON document | Pydantic’s `model_validate_json` |
+
+## Extraction and validation
 
 `Format` extracts a dictionary. Plain placeholders capture strings. Pydantic converts `"30"` to the integer `30` because `Person.age` is typed as `int`. To extract an integer directly, use `{age:d}`.
 
@@ -56,6 +69,8 @@ from stringent import Format
 assert Format("{name} | {age}").parse("Alice | 30") == {"name": "Alice", "age": "30"}
 assert Format("{name} | {age:d}").parse("Alice | 30") == {"name": "Alice", "age": 30}
 ```
+
+See [format syntax](https://py-stringent.readthedocs.io/en/latest/format-syntax/) for separators and optional fields. The spaces in `"Alice | 30"` matter. Use `"{name}|{age}"` to accept `"Alice|30"` too.
 
 ## Why Stringent?
 
@@ -110,6 +125,8 @@ The `|` between parsers tries them from left to right. The `|` inside the format
 
 The first successful extraction wins. If the JSON object for Bob contains an invalid age, Pydantic reports the error at `members.1.age`. Stringent won't try to reinterpret that object as delimited text.
 
+See [parser chains](https://py-stringent.readthedocs.io/en/latest/chaining/) for fallback rules and [best practices](https://py-stringent.readthedocs.io/en/latest/user-guides/best-practices/) for ordering parsers.
+
 ## Parser reference
 
 | Feature | Example | Behavior |
@@ -127,10 +144,12 @@ Import `Format`, `Json` and `Regex` from `stringent`. If a capture can be omitte
 
 ## Error recovery
 
-Use the `Person` model from the quick start to inspect a bad record without stopping a batch.
+For batches where invalid rows are expected, `Person.try_validate()` returns a result for every input. This method belongs to `ParsableModel`. The ordinary `Team(BaseModel)` above uses Pydantic’s `model_validate` and raises `ValidationError` for invalid fields.
+
+Check `result.ok` explicitly. Testing the result object itself raises `TypeError`.
 
 ```python
-result = Person.try_parse("Alice | invalid | London")
+result = Person.try_validate("Alice | invalid | London")
 if result.ok:
     print(result.unwrap())
 else:
@@ -145,18 +164,20 @@ Partial data: {'name': 'Alice', 'city': 'London'}
 age: Input should be a valid integer, unable to parse string as an integer
 ```
 
-`partial` contains the original, unvalidated values of unaffected fields. A nested error excludes the whole affected field.
+`partial` keeps unaffected fields from the original mapping or, for text, the extracted dictionary. A nested error excludes the whole affected field.
 
 | Model method | Input | On failure |
 | --- | --- | --- |
-| `parse()` | String | Raises an exception |
-| `model_validate()` | String or structured input | Raises an exception |
-| `try_parse()` | String | Returns a `ParseResult` with errors |
+| `model_validate()` | String or structured input | Raises `ValidationError` for mismatches and invalid fields |
 | `try_validate()` | String or structured input | Returns a `ParseResult` with errors |
+
+See the [failure matrix](https://py-stringent.readthedocs.io/en/latest/error-handling/#failure-matrix) for conversions and resource limits. Configuration errors still raise.
 
 ## Documentation
 
-- [Getting started](https://py-stringent.readthedocs.io/en/latest/getting-started/) and [basic usage](https://py-stringent.readthedocs.io/en/latest/basic-usage/)
+- [Quick reference](https://py-stringent.readthedocs.io/en/latest/user-guides/quick-reference/) and [troubleshooting](https://py-stringent.readthedocs.io/en/latest/user-guides/troubleshooting/)
+- [Format syntax](https://py-stringent.readthedocs.io/en/latest/format-syntax/), [parser chains](https://py-stringent.readthedocs.io/en/latest/chaining/) and [best practices](https://py-stringent.readthedocs.io/en/latest/user-guides/best-practices/)
+- [Getting started](https://py-stringent.readthedocs.io/en/latest/getting-started/) and [fields and collections](https://py-stringent.readthedocs.io/en/latest/basic-usage/)
 - [JSON](https://py-stringent.readthedocs.io/en/latest/json-parsing/), [regex](https://py-stringent.readthedocs.io/en/latest/regex-parsing/) and [custom parsers](https://py-stringent.readthedocs.io/en/latest/advanced-patterns/#custom-parsers)
 - [Error handling](https://py-stringent.readthedocs.io/en/latest/error-handling/) and [FastAPI integration](https://py-stringent.readthedocs.io/en/latest/fastapi-integration/)
 - [API reference](https://py-stringent.readthedocs.io/en/latest/api-reference/)

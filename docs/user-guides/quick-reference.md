@@ -25,8 +25,8 @@ class Range(ParsableModel):
     end: int
 
 
-assert Range.parse("1:3").end == 3
-assert Range.try_parse("1:bad").partial == {"start": "1"}
+assert Range.model_validate("1:3").end == 3
+assert Range.try_validate("1:bad").partial == {"start": "1"}
 assert Range.try_validate({"start": 1, "end": 3}).unwrap().start == 1
 ```
 

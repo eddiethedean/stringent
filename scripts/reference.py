@@ -36,7 +36,7 @@ def render() -> str:
             lines.extend([f"`{name}{signature(obj)}`", ""])
         if obj is stringent.ParseResult:
             lines.extend(["### `ok: bool`", "", inspect.getdoc(obj.ok) or "", ""])
-        for method in ("parse", "try_parse", "try_validate", "unwrap"):
+        for method in ("parse", "try_validate", "unwrap"):
             if method in vars(obj):
                 fn = getattr(obj, method)
                 lines.extend(

@@ -7,11 +7,19 @@ from pathlib import Path
 
 import pytest
 from markdown_it import MarkdownIt
+from pydantic import ValidationError
 
 from scripts.check_links import DOCS, REPO, check, check_site, destinations
 from scripts.examples import PAGES, ROOT, examples, run
 from scripts.reference import render
-from stringent import Format, ParseMismatch
+from stringent import (
+    Format,
+    ParsableModel,
+    ParseConversionError,
+    ParseLimitError,
+    ParseMismatch,
+    Parser,
+)
 
 DOC_PAGES = [page for page in PAGES if page != ROOT / "README.md"]
 
@@ -69,6 +77,12 @@ def test_readme_published_links() -> None:
     check(markdown)
     assert {
         DOCS + "user-guides/migration-guide/",
+        DOCS + "user-guides/best-practices/",
+        DOCS + "user-guides/quick-reference/",
+        DOCS + "user-guides/troubleshooting/",
+        DOCS + "format-syntax/",
+        DOCS + "chaining/",
+        DOCS + "error-handling/#failure-matrix",
         REPO + "CHANGELOG.md",
         REPO + "CONTRIBUTING.md",
         REPO + "LICENSE",
@@ -153,7 +167,8 @@ def test_unmarked_continuation_fails_in_isolation(tmp_path: Path) -> None:
 
 def test_public_signatures_use_constructor_inputs() -> None:
     reference = render()
-    assert "Chain(patterns: Sequence[Parser])" in reference
+    assert "Format(pattern: str)" in reference
+    assert "## `Parser`" in reference
     assert "partial: Mapping[str, Any]" in reference
     assert "ParseResult[Self]" in reference
     for internal in ("~T", "stringent.patterns.", "stringent.recovery.", "PlainSerializer"):
@@ -174,7 +189,6 @@ def test_docs_navigation_and_onboarding() -> None:
     assert sorted(paths) == sorted(p.relative_to(ROOT / "docs").as_posix() for p in DOC_PAGES)
     for path in paths[:2]:
         page = ROOT / "docs" / path
-        assert "git+https://github.com/eddiethedean/stringent.git@" in page.read_text()
         first = examples(page)[0]
         assert "ParsableModel" in first.code and first.expected
         assert "TypeAdapter" not in first.code
@@ -223,3 +237,85 @@ def test_format_syntax_reference() -> None:
     with pytest.raises(ParseMismatch):
         Format("{name} | {age?:d}").parse("Ada")
     assert Format("{name} | {age?}").parse("Ada") == {"name": "Ada"}
+
+
+def test_release_installation_and_interface_guidance() -> None:
+    for path in ("README.md", "docs/index.md", "docs/getting-started.md"):
+        text = (ROOT / path).read_text()
+        assert "\npython -m pip install stringent\n" in text
+        assert "git+" not in text and "preview" not in text.lower()
+        if path != "docs/index.md":
+            assert "## Choose an interface" in text
+            assert "model_validate_json" in text and "TypeAdapter" in text
+    assert "## 0.4.0 — Unreleased" not in (ROOT / "CHANGELOG.md").read_text()
+
+
+@pytest.mark.parametrize(
+    ("parser", "text", "exception", "code"),
+    [
+        (Format("{age} years"), "unknown", ParseMismatch, "parse_mismatch"),
+        (Format("{age}"), "unknown", ValidationError, "int_parsing"),
+        (Format("{age:ti}"), "2024-02-31", ParseConversionError, "parse_conversion"),
+        # Use Stringent's search budget. JSON nesting limits vary by interpreter.
+        (
+            Format("{id}" + "".join(f":{i}={{x{i}?}}" for i in range(14)) + "|{last}!"),
+            "A" + "".join(f":{i}=a" for i in range(14)) + "|Z",
+            ParseLimitError,
+            "parse_limit",
+        ),
+    ],
+)
+def test_documented_failure_matrix(
+    parser: Parser, text: str, exception: type[Exception], code: str
+) -> None:
+    pattern = parser
+
+    class Record(ParsableModel):
+        parser = pattern
+        age: int
+
+    if exception is ValidationError:
+        assert parser.parse(text) == {"age": text}
+    else:
+        with pytest.raises(exception):
+            parser.parse(text)
+    with pytest.raises(ParseLimitError if exception is ParseLimitError else ValidationError):
+        Record.model_validate(text)
+    result = Record.try_validate(text)
+    assert not result.ok
+    assert result.errors[0].type == code
+    matrix = (ROOT / "docs/error-handling.md").read_text().split("## Raising methods")[0]
+    assert any(code in line and exception.__name__ in line for line in matrix.splitlines())
+
+
+def test_documented_delimiter_pitfalls() -> None:
+    assert Format("{name}, {age?}").parse("Ada,31") == {"name": "Ada,31"}
+    for value in ("Ada,31", "Ada, 31"):
+        assert Format("{name},{age?}").parse(value) == {"name": "Ada", "age": "31"}
+    assert Format("{name}, {age}").parse('"Doe, Jane", 31')["name"] != "Doe, Jane"
+
+
+def test_documented_http_and_example_outputs() -> None:
+    for name in ("basic-usage", "chaining", "format-syntax", "user-guides/migration-guide"):
+        assert any(block.expected for block in examples(ROOT / f"docs/{name}.md"))
+    outputs = [block.expected for block in examples(ROOT / "docs/fastapi-integration.md")]
+    assert any(output and output.startswith("200 ") for output in outputs)
+    assert "422 ['body', 'members', 0, 'age'] int_parsing\n" in outputs
+
+
+@pytest.mark.parametrize("page", PAGES, ids=[str(p.relative_to(ROOT)) for p in PAGES])
+def test_docs_teach_only_current_api(page: Path) -> None:
+    text = page.read_text()
+    for retired in (
+        "try_parse",
+        "parse_with_recovery",
+        "model_validate_with_recovery",
+        "ParsePattern",
+        "JsonParsableModel",
+        "_model_parse_pattern",
+        "Chain(",
+        "parser=",
+        "`Pattern`",
+        "stringent.parser",
+    ):
+        assert retired not in text

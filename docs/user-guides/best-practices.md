@@ -23,6 +23,10 @@ class Reading(ParsableModel):
         return value
 
 
-assert Reading.parse("4", strict=True, context={"limit": 5}).count == 4
-assert not Reading.try_parse("6", context={"limit": 5}).ok
+assert Reading.model_validate("4", strict=True, context={"limit": 5}).count == 4
+assert not Reading.try_validate("6", context={"limit": 5}).ok
 ```
+
+## Next steps
+
+Check the [quick reference](quick-reference.md) or [troubleshoot parsing](troubleshooting.md).

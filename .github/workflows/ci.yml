@@ -87,6 +87,14 @@ jobs:
           uv pip check
           .venv/bin/python -m pytest tests --ignore=tests/test_documentation.py
 
+      - name: Exercise FastAPI examples at the integration dependency floor
+        run: |
+          uv run --isolated --no-project --with . --with fastapi==0.169.0 --with starlette==1.6.0 --with httpx2==2.0.0 python - <<'PY'
+          from scripts.examples import ROOT, run
+
+          run(ROOT / "docs/fastapi-integration.md")
+          PY
+
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 15

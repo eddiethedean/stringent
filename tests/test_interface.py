@@ -16,7 +16,6 @@ from pydantic import (
 
 import stringent
 from stringent import (
-    Chain,
     Format,
     Json,
     ParsableModel,
@@ -24,7 +23,6 @@ from stringent import (
     ParseLimitError,
     ParseMismatch,
     Parser,
-    Pattern,
     PatternSyntaxError,
     Regex,
     StringentError,
@@ -100,8 +98,8 @@ def test_context_and_single_validation() -> None:
 
     context = {"scope": "private"}
     Container.model_validate({"items": ["id=3"]}, context=context)
-    Checked.parse("id=4", context=context)
-    Checked.try_parse("id=5", context=context).unwrap()
+    Checked.model_validate("id=4", context=context)
+    Checked.try_validate("id=5", context=context).unwrap()
     assert seen == [context] * 3
 
 
@@ -111,11 +109,11 @@ def test_model_parser_exposes_both_representations() -> None:
     assert Item.model_json_schema(mode="serialization")["type"] == "object"
     for text in ("id=7", '{"id":7}'):
         expected = Item(id=7)
-        assert Item.parse(text) == Item.model_validate(text) == expected
+        assert Item.model_validate(text) == expected
         assert TypeAdapter(list[Item]).validate_python([text]) == [expected]
-        assert Item.try_validate(text).unwrap() == Item.try_parse(text).unwrap() == expected
-    assert not Item.try_parse("id=7", strict=True).ok
-    assert Item.parse("id=7", strict=True, parser=Format("id={id:d}")).id == 7
+        assert Item.try_validate(text).unwrap() == expected
+    assert not Item.try_validate("id=7", strict=True).ok
+    assert Item.model_validate(Format("id={id:d}").parse("id=7"), strict=True).id == 7
 
 
 def test_validation_failure_cannot_select_another_parser() -> None:
@@ -128,7 +126,7 @@ def test_validation_failure_cannot_select_another_parser() -> None:
 
     payload = '{"name":[]}'
     with pytest.raises(ValidationError):
-        Name.parse(payload)
+        Name.model_validate(payload)
     result = Record.try_validate({"person": payload})
     assert result.errors[0].field == "person.name"
     assert result.errors[0].type == "string_type"
@@ -152,13 +150,13 @@ def test_recovery_is_consistent_across_representations() -> None:
         id: int
 
     result = Row.try_validate({"name": "A", "id": "bad"})
-    assert result == Row.try_validate('{"name":"A","id":"bad"}') == Row.try_parse("A:bad")
+    assert result == Row.try_validate('{"name":"A","id":"bad"}') == Row.try_validate("A:bad")
     assert result.partial == {"name": "A"}
     assert result.errors[0].input == "bad"
     assert not result.ok
     with pytest.raises(StringentError):
         result.unwrap()
-    success = Row.try_parse("A:3")
+    success = Row.try_validate("A:3")
     assert success.ok and success.value == Row(name="A", id=3)
     assert success.errors == () and success.partial == {}
 
@@ -172,18 +170,15 @@ def test_regex_does_not_discard_a_suffix() -> None:
 
 def test_parser_definitions_and_class_constants() -> None:
     class Record(ParsableModel):
-        CODE: ClassVar[Pattern] = Format("{code}")
+        CODE: ClassVar[Parser] = Format("{code}")
 
     assert Record.CODE.parse("x") == {"code": "x"}
-    parts = [Json(), Format("{code}")]
-    chain = Chain(parts)
-    parts.clear()
-    assert len(chain.patterns) == 2
+    chain = Json() | Record.CODE
     assert not hasattr(Json(), "__dict__")
-    for parser in (chain.patterns[1], chain, Regex("(?P<code>.+)")):
+    for parser in (Record.CODE, chain, Regex("(?P<code>.+)")):
         assert isinstance(parser, Parser)
         with pytest.raises(FrozenInstanceError):
-            setattr(parser, "patterns" if parser is chain else "pattern", None)
+            setattr(parser, "parsers" if parser is chain else "pattern", None)
 
 
 def test_parser_syntax_and_configuration_errors() -> None:
@@ -201,7 +196,7 @@ def test_parser_syntax_and_configuration_errors() -> None:
     "error", [ValueError, ParseLimitError, ParseConfigError, PatternSyntaxError]
 )
 def test_only_mismatches_advance_a_chain(error: type[Exception]) -> None:
-    class Custom(Pattern):
+    class Custom(Parser):
         def parse(self, value: str) -> dict[str, Any]:
             raise error("stop")
 
@@ -210,7 +205,7 @@ def test_only_mismatches_advance_a_chain(error: type[Exception]) -> None:
 
 
 def test_limits_abort_validation_even_in_unions() -> None:
-    class Limited(Pattern):
+    class Limited(Parser):
         def parse(self, value: str) -> dict[str, Any]:
             raise ParseLimitError("exhausted")
 
@@ -226,13 +221,26 @@ def test_removed_surface() -> None:
     for name in (
         "parse",
         "parse_json",
+        "RegexParsePattern",
+        "JsonParsePattern",
         "parse_regex",
         "ParseConfig",
+        "Chain",
+        "Pattern",
+        "ParseErrorDetail",
+        "ChainedParsePattern",
         "JsonParsableModel",
         "ParsePattern",
     ):
         assert not hasattr(stringent, name)
-    for name in ("parse_with_recovery", "model_validate_with_recovery", "parse_json", "from_json"):
+    for name in (
+        "parse",
+        "try_parse",
+        "parse_with_recovery",
+        "model_validate_with_recovery",
+        "parse_json",
+        "from_json",
+    ):
         assert not hasattr(Item, name)
 
 
@@ -242,8 +250,26 @@ def test_parser_defaults_are_rejected_without_removing_constants() -> None:
         class InvalidDefault(ParsableModel):
             item: Item = Format("{id}")  # type: ignore[assignment]
 
-    with pytest.raises(ParseConfigError):
-        Item.parse("id=4", parser="id={id}")  # type: ignore[arg-type]
+
+def test_model_validation_rejects_per_call_parsers() -> None:
+    options: dict[str, Any] = {"parser": Format("id={id}")}
+    for method in (Item.model_validate, Item.try_validate):
+        with pytest.raises(TypeError, match="parser"):
+            method("id=4", **options)
+
+
+def test_custom_parser_requires_one_shared_base() -> None:
+    class Unrelated:
+        def parse(self, value: str) -> dict[str, str]:
+            return {"name": value}
+
+    with pytest.raises(ParseConfigError, match="Parser instance"):
+
+        class InvalidParser(ParsableModel):
+            parser = Unrelated()  # type: ignore[assignment]
+
+    with pytest.raises(TypeError):
+        Json() | Unrelated()  # type: ignore[operator]
 
 
 def test_recovery_excludes_ignored_keys_and_unselected_aliases() -> None:
@@ -254,3 +280,55 @@ def test_recovery_excludes_ignored_keys_and_unselected_aliases() -> None:
     result = Row.try_validate({"name": "Ada", "age": "bad", "other": 42})
     assert result.partial == {"name": "Ada"}
     assert result.errors[0].field == "years"
+
+
+def test_custom_parser_is_interchangeable_across_boundaries() -> None:
+    class Tagged(Parser):
+        def parse(self, value: str) -> dict[str, str]:
+            if not value.startswith("@"):
+                raise ParseMismatch("Missing @")
+            return {"name": value[1:]}
+
+    tagged = Tagged()
+
+    class Contact(ParsableModel):
+        parser = tagged
+        name: str
+
+    field = TypeAdapter(Annotated[dict[str, str], tagged])
+    assert Contact.model_validate("@Ada").name == "Ada"
+    assert Contact.try_validate("@Ada").unwrap().name == "Ada"
+    assert (tagged | Format("user={name}")).parse("user=Ada") == tagged.parse("@Ada")
+    assert (Json() | tagged).parse("@Ada") == tagged.parse("@Ada")
+    assert field.validate_python("@Ada") == {"name": "Ada"}
+    with pytest.raises(ValidationError) as exc:
+        field.validate_python("Ada")
+    assert exc.value.errors()[0]["type"] == "parse_mismatch"
+
+
+def test_noncallable_parser_fails_at_configuration() -> None:
+    class Broken(Parser):
+        parse = None  # type: ignore[assignment]
+
+    broken = Broken()
+    with pytest.raises(ParseConfigError, match="parse must be callable"):
+
+        class Invalid(ParsableModel):
+            parser = broken
+
+    with pytest.raises(ParseConfigError, match="parse must be callable"):
+        Json() | broken
+    with pytest.raises(ParseConfigError, match="parse must be callable"):
+        broken | Json()
+    with pytest.raises(ParseConfigError, match="parse must be callable"):
+        TypeAdapter(Annotated[Person, broken])
+
+
+def test_virtual_parser_registration_is_rejected() -> None:
+    class External:
+        def parse(self, value: str) -> dict[str, str]:
+            return {"name": value}
+
+    with pytest.raises(TypeError, match="virtual subclasses"):
+        Parser.register(External)
+    assert not isinstance(External(), Parser)

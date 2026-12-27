@@ -2,16 +2,6 @@
 
 Generated from the public exports of `stringent`.
 
-## `Chain`
-
-Try parsers in order until one extracts a dictionary.
-
-`Chain(patterns: Sequence[Parser]) -> None`
-
-### `parse(self, value: str) -> dict[str, Any]`
-
-Advance only on ParseMismatch. Validation happens after the chain.
-
 ## `Format`
 
 Match named format fields, including optional placeholders such as {city?}.
@@ -36,21 +26,13 @@ Decode a single object and preserve its JSON value types.
 
 Set parser on a subclass to accept strings wherever Pydantic validates this model.
 
-### `parse(value: str, *, parser: Parser | None = None, strict: bool | None = None, context: Any = None) -> Self`
-
-Extract and validate a string. A per-call parser overrides the model parser.
-
-### `try_parse(value: str, *, parser: Parser | None = None, strict: bool | None = None, context: Any = None) -> ParseResult[Self]`
-
-Parse a string and return a typed result, retaining unaffected input on failure.
-
 ### `try_validate(data: Any, *, strict: bool | None = None, context: Any = None) -> ParseResult[Self]`
 
-Validate strings or structured input, collecting errors instead of raising them.
+Run model_validate and collect errors with unaffected raw fields.
 
 ## `ParseConfigError`
 
-A parser is missing or violates the parser contract.
+A parser configuration or return value violates the parser contract.
 
 ## `ParseConversionError`
 
@@ -86,15 +68,7 @@ Return the validated value or raise StringentError with the first diagnostic.
 
 ## `Parser`
 
-Extract named values from a string. Raise ParseMismatch to allow fallback.
-
-### `parse(self, value: str) -> dict[str, Any]`
-
-
-
-## `Pattern`
-
-Base for parsers supporting composition and native Pydantic metadata.
+Subclass to extract named fields and use the parser in chains and Annotated.
 
 ### `parse(self, value: str) -> dict[str, Any]`
 

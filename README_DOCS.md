@@ -14,7 +14,7 @@ uv run --no-sync zensical serve
 
 Commit the generated `docs/signatures.md` with public API changes. CI verifies it using `python -m scripts.reference --check`. The [Read the Docs build](.readthedocs.yaml) uses the locked documentation group, sets the canonical URL for the build language and version, then publishes the generated HTML. Local builds use `/en/latest/`. The link checker validates the canonical URL of each generated page and checks internal links and fragments offline.
 
-When 0.4.0 is available on PyPI, replace the preview instructions in `docs/index.md` and `docs/getting-started.md` with the released install command and update the onboarding test.
+Keep the PyPI installation command consistent across the README, homepage and getting started guide. Run the documentation tests with the test group installed to exercise FastAPI requests.
 
 ## Example conventions
 

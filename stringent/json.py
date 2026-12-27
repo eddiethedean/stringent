@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from stringent.errors import ParseConversionError, ParseLimitError, ParseMismatch
-from stringent.patterns import Pattern
+from stringent.patterns import Parser
 
 
 @dataclass(frozen=True, slots=True)
-class Json(Pattern):
+class Json(Parser):
     """Decode JSON objects. Arrays and scalar values are mismatches."""
 
     def parse(self, value: str) -> dict[str, Any]:

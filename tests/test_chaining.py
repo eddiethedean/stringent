@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 import pytest
 from pydantic import EmailStr
 
-from stringent import Chain, Format, Json, ParsableModel, ParseConfigError
+from stringent import Format, Json, ParsableModel, Parser
 from tests.sample_models import Info
 
 
@@ -48,39 +48,16 @@ def test_json_pattern_chained_in_model_field() -> None:
     assert record.status == "Active"
 
 
-def test_chained_pattern_or_with_invalid_type() -> None:
-    """Test that Chain.__or__ with invalid_type returns NotImplemented."""
-
-    pattern1 = Format("{name} | {age}")
-    pattern2 = Format("{name} {age}")
-    chained = pattern1 | pattern2
-
-    # Call __or__ directly to test the NotImplemented path
-    result = chained.__or__("invalid")  # type: ignore[operator]  # str is not Format or Chain
-    assert result is NotImplemented
-
-
-def test_chained_pattern_ror_with_invalid_type() -> None:
-    """Test that Chain.__ror__ with invalid_type returns NotImplemented."""
-
-    pattern1 = Format("{name} | {age}")
-    pattern2 = Format("{name} {age}")
-    chained = pattern1 | pattern2
-
-    # Call __ror__ directly to test the NotImplemented path
-    result = chained.__ror__("invalid")  # str is not Format or Chain
-    assert result is NotImplemented
-
-
-def test_chained_pattern_empty_list() -> None:
-    """Test that Chain raises ValueError for empty patterns list."""
-
-    with pytest.raises(ParseConfigError, match="requires at least one pattern"):
-        Chain([])
+def test_chaining_rejects_non_parsers() -> None:
+    parser = Format("{id}") | Json()
+    with pytest.raises(TypeError):
+        parser | "bad"  # type: ignore[operator]
+    with pytest.raises(TypeError):
+        "bad" | parser  # type: ignore[operator]
 
 
 def test_chained_pattern_type_error() -> None:
-    """Test that Chain.parse raises TypeError for non-string values."""
+    """Test that a composed parser raises TypeError for non-string values."""
     pattern1 = Format("{name} | {age}")
     pattern2 = Format("{name} {age}")
     chained = pattern1 | pattern2
@@ -92,78 +69,17 @@ def test_chained_pattern_type_error() -> None:
         chained.parse(123)  # type: ignore[arg-type]
 
 
-def test_chained_pattern_or_with_parse_pattern() -> None:
-    """Test that Chain.__or__ with Format works correctly."""
-
-    pattern1 = Format("{name}")
-    pattern2 = Format("{age}")
-    pattern3 = Format("{city}")
-    chained = pattern1 | pattern2
-
-    # Call __or__ directly to test the valid path
-    result = chained.__or__(pattern3)
-    assert isinstance(result, Chain)
-    assert len(result.patterns) == 3
-    assert result.patterns[0] == pattern1
-    assert result.patterns[1] == pattern2
-    assert result.patterns[2] == pattern3
-
-
-def test_chained_pattern_or_with_chained_pattern() -> None:
-    """Test that Chain.__or__ with Chain works correctly."""
-
-    pattern1 = Format("{name}")
-    pattern2 = Format("{age}")
-    pattern3 = Format("{city}")
-    pattern4 = Format("{id}")
-    chained1 = pattern1 | pattern2
-    chained2 = pattern3 | pattern4
-
-    # Call __or__ directly to test the valid path
-    result = chained1.__or__(chained2)
-    assert isinstance(result, Chain)
-    assert len(result.patterns) == 4
-    assert result.patterns[0] == pattern1
-    assert result.patterns[1] == pattern2
-    assert result.patterns[2] == pattern3
-    assert result.patterns[3] == pattern4
-
-
-def test_chained_pattern_ror_with_parse_pattern() -> None:
-    """Test that Chain.__ror__ with Format works correctly."""
-
-    pattern1 = Format("{name}")
-    pattern2 = Format("{age}")
-    pattern3 = Format("{city}")
-    chained = pattern1 | pattern2
-
-    # Call __ror__ directly: chained.__ror__(pattern3) means pattern3 | chained
-    result = chained.__ror__(pattern3)
-    assert isinstance(result, Chain)
-    assert len(result.patterns) == 3
-    assert result.patterns[0] == pattern3
-    assert result.patterns[1] == pattern1
-    assert result.patterns[2] == pattern2
-
-
-def test_chained_pattern_ror_with_chained_pattern() -> None:
-    """Test that Chain.__ror__ with Chain works correctly."""
-
-    pattern1 = Format("{name}")
-    pattern2 = Format("{age}")
-    pattern3 = Format("{city}")
-    pattern4 = Format("{id}")
-    chained1 = pattern1 | pattern2
-    chained2 = pattern3 | pattern4
-
-    # Call __ror__ directly: chained1.__ror__(chained2) means chained2 | chained1
-    result = chained1.__ror__(chained2)
-    assert isinstance(result, Chain)
-    assert len(result.patterns) == 4
-    assert result.patterns[0] == pattern3
-    assert result.patterns[1] == pattern4
-    assert result.patterns[2] == pattern1
-    assert result.patterns[3] == pattern2
+def test_composing_chains_preserves_order() -> None:
+    first = Format("x={x}")
+    second = Format("y={y}")
+    third = Format("z={z}")
+    last = Format("{fallback}")
+    parser = (first | second) | (third | last)
+    assert isinstance(parser, Parser)
+    assert parser == first | second | third | last
+    for key in "xyz":
+        assert parser.parse(f"{key}=42") == {key: "42"}
+    assert parser.parse("other") == {"fallback": "other"}
 
 
 def test_json_parsable_model_with_chained_parse_json() -> None:
@@ -197,12 +113,3 @@ def test_json_parsable_model_with_chained_parse_json() -> None:
     assert user2.info.name == "Bob"
     assert user2.info.age == 25
     assert user2.info.city == "Chicago"
-
-
-def test_chained_pattern_type_error_non_parse_pattern() -> None:
-    """Test that Chain raises TypeError for non-Format instances."""
-
-    pattern1 = Format("{name}")
-    # Try to create with a non-Format
-    with pytest.raises(TypeError, match="All patterns must implement Parser"):
-        Chain([pattern1, "not a pattern"])  # type: ignore[list-item]

@@ -34,7 +34,7 @@ Documentation = "https://py-stringent.readthedocs.io/"
 Repository = "https://github.com/eddiethedean/stringent"
 
 [dependency-groups]
-test = ["markdown-it-py>=3", "pytest>=8", "pytest-cov>=5", "hypothesis>=6", "email-validator>=2", "fastapi>=0.100", "mypy>=1.13"]
+test = ["markdown-it-py>=3", "pytest>=8", "pytest-cov>=5", "hypothesis>=6", "email-validator>=2", "fastapi>=0.169.0", "httpx2>=2", "mypy>=1.13"]
 lint = ["ruff>=0.12", "pyright>=1.1.400"]
 docs = ["markdown-it-py>=3", "zensical>=0.0.20"]
 benchmark = ["pytest-benchmark>=5"]

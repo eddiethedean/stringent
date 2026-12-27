@@ -4,23 +4,23 @@ Import the public interface from `stringent`. See [generated signatures](signatu
 
 ## Parsers
 
-| Constructor | Behavior |
+| Expression | Behavior |
 | --- | --- |
 | `Format(pattern)` | Extract typed or optional fields using [format syntax](format-syntax.md). |
 | `Json()` | Extract a JSON object, preserving native value types. |
 | `Regex(pattern)` | Match the entire trimmed input and extract named captures. |
-| `Chain(patterns)` | [Try a nonempty sequence](chaining.md) in order, advancing on `ParseMismatch`. |
+| `a \| b` | [Try a nonempty sequence](chaining.md) in order, advancing on `ParseMismatch`. |
 
-Built-in parser definitions are frozen. `a | b` creates a new, flattened `Chain` with an immutable tuple of parsers. A parser's `parse(value)` returns a dictionary. Passing a non-string directly raises `TypeError`.
+Built-in parser definitions are frozen. `a | b` creates a new parser that tries the alternatives from left to right. A parser's `parse(value)` returns a dictionary. Passing a non-string directly raises `TypeError`.
 
 ```python
-from stringent import Chain, Format, Json
+from stringent import Format, Json
 
-parser = Chain([Json(), Format("event={id:d}")])
+parser = Json() | Format("event={id:d}")
 assert parser.parse("event=7") == {"id": 7}
 ```
 
-`Parser` describes the structural extension contract. `Pattern` provides composition and Pydantic metadata hooks. See [custom parsers](advanced-patterns.md#custom-parsers).
+Subclass `Parser` and implement `parse` to support composition and Pydantic metadata. See [custom parsers](advanced-patterns.md#custom-parsers).
 
 ## Pydantic integration
 
@@ -30,15 +30,14 @@ assert parser.parse("event=7") == {"id": 7}
 
 | Method | Result | Behavior |
 | --- | --- | --- |
-| `parse(value, *, parser=None)` | `Self` | Extract a string and validate it. |
-| `try_parse(value, *, parser=None)` | `ParseResult[Self]` | Recover from extraction and validation failures. |
-| `try_validate(data)` | `ParseResult[Self]` | Recover from mixed inputs, including configured strings. |
+| `model_validate(data)` | `Self` | Validate text or structured input with Pydantic. |
+| `try_validate(data)` | `ParseResult[Self]` | Collect failures and unaffected raw fields. |
 
-All three accept keyword-only `strict` and `context` for Pydantic validation. An explicit parser overrides the class setting for that call. Without either parser, `parse` and `try_parse` raise `ParseConfigError`.
+Both accept keyword-only `strict` and `context`. Set the model’s `parser` once to define all accepted text formats. Without a parser, inputs go directly to Pydantic.
 
 ## Recovery
 
-`ParseResult[T]` provides `ok`, `value`, `partial`, `errors` and `unwrap()`. Each `ParseError` exposes `field`, `error`, `type` and `input`. See [error handling](error-handling.md) for examples and raw input semantics.
+`ParseResult[T]` provides `ok`, `value`, `partial`, `errors` and `unwrap()`. Use `result.ok` to test success. Implicit truth testing raises `TypeError`. Each `ParseError` exposes `field`, `error`, `type` and `input`. See [error handling](error-handling.md) for examples and raw input semantics.
 
 ## Exceptions
 
@@ -48,7 +47,7 @@ All three accept keyword-only `strict` and `context` for Pydantic validation. An
 | `PatternSyntaxError` | The format or regex could not be compiled, or a regex has no named captures. |
 | `ParseMismatch` | No extraction matched. This is the only fallback signal. |
 | `ParseConversionError` | A built-in parser matched but conversion failed. The chain stops. |
-| `ParseConfigError` | Missing or invalid parser configuration or output. |
+| `ParseConfigError` | Invalid parser configuration or output. |
 | `ParseLimitError` | JSON nesting exceeded the decoder limit or optional matching exhausted 256 fallback layouts or 32,768 steps. |
 
-`PatternSyntaxError`, `ParseConversionError` and `ParseMismatch` also inherit from `ValueError`. Pydantic raises its own `ValidationError` when extracted fields fail validation. The recovery methods collect validation errors, conversion failures, mismatches and resource limits. Configuration errors still raise.
+`PatternSyntaxError`, `ParseConversionError` and `ParseMismatch` also inherit from `ValueError`. Pydantic raises its own `ValidationError` when extracted fields fail validation. `try_validate` collects validation errors, conversion failures, mismatches and resource limits. Configuration errors still raise.

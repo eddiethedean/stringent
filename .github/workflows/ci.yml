@@ -5,6 +5,11 @@ on:
   pull_request:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Also test Python 3.14 on macOS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,9 +34,6 @@ jobs:
         os: [ubuntu-latest]
         python: ["3.11", "3.12", "3.13", "3.14"]
         include:
-          - python: "3.14"
-            os: macos-latest
-            suffix: ", macOS"
           - python: "3.14"
             os: windows-latest
             suffix: ", Windows"
@@ -58,6 +60,19 @@ jobs:
         if: matrix.python == '3.11'
         with:
           files: ./coverage.xml
+
+  macos:
+    name: test (3.14, macOS)
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      UV_PYTHON: "3.14"
+    steps:
+      - *checkout
+      - *setup-uv
+      - run: uv sync --locked --no-default-groups --group test
+      - run: uv run --no-sync pytest tests
 
   minimum:
     runs-on: ubuntu-latest

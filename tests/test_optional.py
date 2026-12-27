@@ -334,6 +334,8 @@ def test_blank_required_edges_and_omitted_middle() -> None:
     [
         ("{name} | {age?} / {city?}", " | bad"),
         ("{age?} / {city?} | {name}", "bad | "),
+        ("{title?} / {name} | {age?}", " | bad"),
+        ("{age?} | {name} / {city?}", "bad | "),
     ],
 )
 def test_blank_required_edge_in_partial_layout(pattern: str, text: str) -> None:

@@ -1,6 +1,6 @@
 """Adapt extraction to Pydantic's validation and input schema hooks."""
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import PydanticCustomError, SchemaValidator, core_schema, to_json
@@ -53,10 +53,10 @@ def parser_schema(
             info: core_schema.ValidationInfo,
         ) -> Any:
             nonlocal validator
-            if not isinstance(value, str) and _json_value(value):
-                return validate(to_json(value))
-            # An outer validator can already have produced native objects.
-            # Preserve their identity and the enclosing field configuration.
+            if not isinstance(value, str):
+                if _json_value(value):
+                    return validate(to_json(value))
+                return _Native(value)
             if validator is None:
                 validator = _compile_python(schema, handler, info.config)
             return validator.validate_python(extract(value), strict=strict, context=info.context)
@@ -72,16 +72,43 @@ def parser_schema(
         json_input(True),
         strict=False,
     )
-    return core_schema.json_or_python_schema(python_schema=parsed, json_schema=document)
+    # Both structured routes use the caller's handler, retaining alias and
+    # extra-field overrides. Only extracted strings need separate validation.
+    native = core_schema.no_info_wrap_validator_function(_validate_native, schema)
+    return core_schema.json_or_python_schema(
+        python_schema=parsed, json_schema=core_schema.chain_schema([document, native])
+    )
+
+
+class _Native(NamedTuple):
+    """An outer validator supplied Python data that must bypass JSON encoding."""
+
+    value: Any
+
+
+def _validate_native(value: Any, validate: core_schema.ValidatorFunctionWrapHandler) -> Any:
+    return validate(value.value) if isinstance(value, _Native) else value
 
 
 def _json_value(value: Any) -> bool:
-    """Only JSON primitives and plain containers can safely be re-encoded."""
-    if type(value) is dict:
-        return all(type(k) is str and _json_value(v) for k, v in value.items())
-    if type(value) is list:
-        return all(_json_value(item) for item in value)
-    return value is None or type(value) in (str, int, float, bool)
+    """JSON trees cannot contain shared or cyclic containers."""
+    pending = [(value, 0)]
+    seen: set[int] = set()
+    while pending:
+        item, depth = pending.pop()
+        if item is None or type(item) in (str, int, float, bool):
+            continue
+        # Deeper containers than Pydantic can decode came from Python too.
+        if depth >= 200 or id(item) in seen:
+            return False
+        seen.add(id(item))
+        if type(item) is dict and all(type(k) is str for k in item):
+            pending.extend((child, depth + 1) for child in item.values())
+        elif type(item) is list:
+            pending.extend((child, depth + 1) for child in item)
+        else:
+            return False
+    return True
 
 
 def _compile_python(

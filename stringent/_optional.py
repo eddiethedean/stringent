@@ -47,14 +47,21 @@ def strip_input(pattern: str, value: str, *, original: str | None = None) -> str
     plan = _plan(pattern)
     if len(plan.tokens) < 2:
         return text
-    # Only restore required padding at an original required edge. When an
-    # optional edge was removed, its blank capture wins an ambiguous tie.
+    # A blank optional edge wins a tie only when it could own the same
+    # separator. A distinct separator belongs to the new required edge.
     outer = _plan(original) if original else plan
-    # A blank required edge still owns its separator. Losing it can make
-    # a shorter optional layout swallow the next field.
-    if not plan.prefix and (
-        plan.tokens[0][-1] or (not outer.tokens[0][-1] and value[:1].isspace())
-    ):
+
+    def keep_edge(index: int, separator: int, padding: str) -> bool:
+        if plan.tokens[index][-1]:
+            return True
+        if not padding.isspace():
+            return False
+        return not outer.tokens[index][-1] or (
+            _literal(outer.tokens[separator][0]).strip().casefold()
+            != _literal(plan.tokens[separator][0]).strip().casefold()
+        )
+
+    if not plan.prefix and keep_edge(0, 1, value[:1]):
         sep = _literal(plan.tokens[1][0])
         marker = sep.strip()
         if (
@@ -63,9 +70,7 @@ def strip_input(pattern: str, value: str, *, original: str | None = None) -> str
             and (not sep[-1].isspace() or len(text) <= len(marker) or text[len(marker)].isspace())
         ):
             text = sep[: len(sep) - len(sep.lstrip())] + text
-    if not plan.suffix and (
-        plan.tokens[-1][-1] or (not outer.tokens[-1][-1] and value[-1:].isspace())
-    ):
+    if not plan.suffix and keep_edge(-1, -1, value[-1:]):
         sep = _literal(plan.tokens[-1][0])
         marker = sep.rstrip()
         if marker and (

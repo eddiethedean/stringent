@@ -168,3 +168,20 @@ def test_mapping_inherits_string_config_with_and_without_date_fields() -> None:
     with pytest.raises(ValidationError) as caught:
         Container.model_validate_json('{"plain":"x=ABCDE","mixed":"x=ABCDE"}')
     assert {e["loc"][0] for e in caught.value.errors()} == {"plain", "mixed"}
+
+
+@pytest.mark.parametrize(
+    ("raw", "options"),
+    [
+        ('{"n":7,"unexpected":1}', {"extra": "forbid"}),
+        ('{"n":7,"unexpected":1}', {"extra": "allow"}),
+        ('{"number":7}', {"by_name": True, "by_alias": False}),
+        ('{"n":7}', {"by_name": True, "by_alias": False}),
+    ],
+)
+def test_native_values_preserve_structured_overrides(raw: str, options: dict[str, Any]) -> None:
+    day = date(2025, 1, 1)
+    enrich = BeforeValidator(lambda data: dict(data, day=day))
+    native = TypeAdapter(Annotated[Dated, enrich])
+    parsed = TypeAdapter(Annotated[Dated, pattern, enrich])
+    assert result(parsed.validate_json, raw, options) == result(native.validate_json, raw, options)

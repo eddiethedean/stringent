@@ -350,3 +350,28 @@ def test_shared_parser_scores_overlapping_models_with_dates() -> None:
     assert adapter.validate_python("7|2025-01-01") == expected
     assert adapter.validate_json('"7|2025-01-01"') == expected
     assert adapter.validate_json('{"id":7,"day":"2025-01-01"}') == expected
+
+
+@pytest.mark.parametrize("kind", ["cycle", "shared", "deep"])
+def test_native_containers_bypass_json_encoding(kind: str) -> None:
+    from pydantic import BeforeValidator
+
+    class Row(BaseModel):
+        day: date
+        data: Any
+
+    data: list[Any] = []
+    if kind == "cycle":
+        data.append(data)
+    elif kind == "shared":
+        child: dict[str, Any] = {}
+        data.extend([child, child])
+    else:
+        for _ in range(550):
+            data = [data]
+
+    enrich = BeforeValidator(lambda obj: dict(obj, data=data))
+    adapter = TypeAdapter(Annotated[Row, Format("{day}"), enrich])
+    row = adapter.validate_json('{"day":"2025-01-01"}')
+    assert row.data is data
+    assert row.day == date(2025, 1, 1)

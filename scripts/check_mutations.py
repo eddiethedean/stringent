@@ -40,8 +40,8 @@ MUTATIONS = (
     ),
     Mutation(
         "_pydantic",
-        "and _json_value(value)",
-        "",
+        "if _json_value(value):",
+        "if True:",
         "tests/test_boundaries.py::test_json_outer_validator_preserves_native_payload_and_model_identity",
     ),
     Mutation(

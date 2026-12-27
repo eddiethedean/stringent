@@ -1,5 +1,7 @@
 # Getting started
 
+Declare a string format on a Pydantic model, then validate text and dictionaries with the same `model_validate()` call.
+
 ## Installation
 
 Stringent requires Python 3.11 or later. Pip installs Pydantic 2.5 or later and formatparse 0.8.9 or later automatically.

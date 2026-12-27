@@ -10,6 +10,49 @@ assert log.parse("INFO Ready") == {"level": "INFO", "message": "Ready"}
 assert log.parse("ERROR Timeout #504")["code"] == "504"
 ```
 
+## Checking a string or extracting fields
+
+Use Pydantic’s `Field(pattern=...)` when a code such as `"AB-007"` should stay a string. Use Stringent’s `Regex` when the prefix and number have separate meanings.
+
+```python
+from pydantic import BaseModel, Field
+from stringent import ParsableModel, Regex
+
+
+class Label(BaseModel):
+    code: str = Field(pattern=r"^[A-Z]{2}-[0-9]{3}$")
+
+
+class Part(ParsableModel):
+    parser = Regex(r"(?P<prefix>[A-Z]{2})-(?P<number>[0-9]{3})")
+    prefix: str
+    number: int
+
+
+assert Label(code="AB-007").code == "AB-007"
+assert Part.model_validate("AB-007") == Part(prefix="AB", number=7)
+```
+
+The anchored pattern on `Label.code` rejects surrounding spaces by default. Stringent’s `Regex` trims the input before matching, so `Part` accepts the padded code.
+
+**Continue with `Label` and `Part` above.**
+
+```python
+from pydantic import ValidationError
+
+padded = " AB-007 "
+assert Part.model_validate(padded) == Part(prefix="AB", number=7)
+
+try:
+    Label(code=padded)
+except ValidationError as exc:
+    assert exc.errors()[0]["type"] == "string_pattern_mismatch"
+else:
+    raise AssertionError("Expected Label to reject surrounding spaces")
+```
+
+With `re.fullmatch()`, you would check the match and pass `match.groupdict()` to Pydantic yourself. Declaring `Regex` on `Part` makes that step part of validation, including when another model contains a list of parts.
+
 ## Matching all the input
 
 A prefix alone cannot win a chain. Match extra content explicitly if you want to consume it.

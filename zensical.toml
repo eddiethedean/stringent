@@ -1,6 +1,6 @@
 [project]
-site_name = "stringent"
-site_description = "Parse strings into Pydantic models using pattern matching"
+site_name = "Stringent"
+site_description = "Declarative string parsing for Pydantic."
 site_url = "https://py-stringent.readthedocs.io/en/latest/"
 repo_url = "https://github.com/eddiethedean/stringent"
 repo_name = "eddiethedean/stringent"

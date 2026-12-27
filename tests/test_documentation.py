@@ -24,7 +24,7 @@ from stringent import (
 DOC_PAGES = [page for page in PAGES if page != ROOT / "README.md"]
 
 
-@pytest.mark.parametrize("page", DOC_PAGES, ids=[str(p.relative_to(ROOT)) for p in DOC_PAGES])
+@pytest.mark.parametrize("page", PAGES, ids=[str(p.relative_to(ROOT)) for p in PAGES])
 def test_documented_examples(page: Path) -> None:
     blocks = examples(page)
     if blocks:
@@ -38,9 +38,30 @@ def test_readme_examples_and_typing() -> None:
     blocks = examples(page)
     assert len(blocks) >= 4
     assert all(block.expected or "assert " in block.code for block in blocks)
-    assert len(run(page)) == len(blocks)
     code = "\n\n".join(block.code for block in blocks)
     subprocess.run([sys.executable, "-m", "mypy", "--strict", "-c", code], check=True)
+
+
+@pytest.mark.parametrize(
+    ("path", "heading"),
+    [("README.md", "Why Stringent?"), ("docs/index.md", "Why use Stringent with Pydantic?")],
+)
+def test_validator_comparison(path: str, heading: str) -> None:
+    section = (ROOT / path).read_text().split(f"## {heading}\n", 1)[1].split("\n## ", 1)[0]
+    for term in ("Annotated", "BeforeValidator", "ParseMismatch", "ParsableModel", "try_validate"):
+        assert term in section
+    assert "schema" in section.lower()
+
+
+def test_regex_comparison_includes_padded_input() -> None:
+    # The page runner executes both sides of the comparison, including the failure.
+    blocks = examples(ROOT / "docs/regex-parsing.md")
+    assert any(
+        '" AB-007 "' in block.code
+        and "string_pattern_mismatch" in block.code
+        and "Part.model_validate" in block.code
+        for block in blocks
+    )
 
 
 def test_example_contracts(tmp_path: Path) -> None:

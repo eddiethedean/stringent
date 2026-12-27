@@ -8,11 +8,11 @@
 [![Documentation status](https://readthedocs.org/projects/py-stringent/badge/?version=latest)](https://py-stringent.readthedocs.io/en/latest/)
 [![MIT license](https://img.shields.io/badge/license-MIT-yellow)](https://github.com/eddiethedean/stringent/blob/main/LICENSE)
 
-**Parse strings directly into validated Pydantic models.**
+**String parsing for Pydantic.**
+
+Turn strings into validated Pydantic models using format patterns, regular expressions, and JSON. Compose parsers, handle optional fields, and recover partial results.
 
 `"Alice | 30 | London"` → `Person(name='Alice', age=30, city='London')`
-
-Accept delimited text, JSON strings and ordinary dictionaries in the same field. A Pydantic `field_validator` can split a record for one model. With Stringent you can declare the format once on a type and reuse it across models, lists and API requests. Pydantic still validates the fields, locates errors and generates schemas.
 
 ## Installation
 
@@ -24,7 +24,7 @@ python -m pip install stringent
 
 ## Quick start
 
-Set `parser` once on the model. Use Pydantic’s `model_validate()` for both strings and dictionaries.
+Declare the format once on the model. Pydantic’s `model_validate()` then accepts both strings and dictionaries, and you can reuse the model in lists and API requests.
 
 ```python
 from stringent import Format, ParsableModel
@@ -74,10 +74,18 @@ See [format syntax](https://py-stringent.readthedocs.io/en/latest/format-syntax/
 
 ## Why Stringent?
 
-- **Legacy records** — Read delimited text into models you already validate.
-- **APIs** — Accept a JSON string or a dictionary in the same request field.
-- **Logs** — Map named regex captures to model fields.
-- **Data pipelines** — Keep unaffected input fields when a record fails validation.
+If you only need to split one record, `parse`, `formatparse`, or Python’s `re` may be enough. Stringent helps when **the same Pydantic type should accept both text and structured data** wherever you use it.
+
+| Approach | What you get | What Stringent adds |
+| --- | --- | --- |
+| `parse` or `formatparse` | Named values from a format string | `Format` uses `formatparse` and passes the fields to Pydantic during validation. |
+| Python’s `re` | A match with named captures | `Regex` maps captures to model fields and reports a mismatch at the input’s location. |
+| Pydantic’s `Field(pattern=...)` | A string that satisfies a regex constraint | `Regex` can turn one string into several independently validated fields. |
+| A custom Pydantic validator | Reusable input logic with `Annotated` and `BeforeValidator` | Chain parsers with `\|`. Only `ParseMismatch` advances the chain. |
+
+Stringent also includes strings in the generated input schema for parsed models and fields. With `ParsableModel.try_validate()`, you can keep unaffected raw fields alongside validation errors.
+
+For example, a team can receive delimited records, JSON strings, and dictionaries in the same list. Declare the accepted formats once on the member type. If the second member has an invalid age, Pydantic identifies `members.1.age`.
 
 ## Working with existing Pydantic models
 
@@ -123,7 +131,20 @@ print([member.age for member in team.members])
 
 The `|` between parsers tries them from left to right. The `|` inside the format string is a literal delimiter. Dictionaries go straight to Pydantic.
 
-The first successful extraction wins. If the JSON object for Bob contains an invalid age, Pydantic reports the error at `members.1.age`. Stringent won't try to reinterpret that object as delimited text.
+The first successful extraction wins. Once `Json()` extracts Bob’s data, an invalid age produces a validation error. Stringent won’t retry the record as delimited text.
+
+**Continue with `Team` from “Working with existing Pydantic models”.**
+
+```python
+from pydantic import ValidationError
+
+try:
+    Team.model_validate({"members": ["Alice | 30", '{"name": "Bob", "age": "unknown"}']})
+except ValidationError as exc:
+    assert exc.errors()[0]["loc"] == ("members", 1, "age")
+else:
+    raise AssertionError("Expected an invalid age")
+```
 
 See [parser chains](https://py-stringent.readthedocs.io/en/latest/chaining/) for fallback rules and [best practices](https://py-stringent.readthedocs.io/en/latest/user-guides/best-practices/) for ordering parsers.
 
@@ -149,6 +170,8 @@ For a [custom parser](https://py-stringent.readthedocs.io/en/latest/advanced-pat
 For batches where invalid rows are expected, `Person.try_validate()` returns a result for every input. This method belongs to `ParsableModel`. The ordinary `Team(BaseModel)` above uses Pydantic’s `model_validate` and raises `ValidationError` for invalid fields.
 
 Check `result.ok` explicitly. Testing the result object itself raises `TypeError`.
+
+**Continue with `Person` from “Quick start”.**
 
 ```python
 result = Person.try_validate("Alice | invalid | London")

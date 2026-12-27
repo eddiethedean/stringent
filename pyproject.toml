@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "stringent"
 version = "0.4.0"
-description = "Parse strings into Pydantic models using pattern matching"
+description = "Parse strings into validated Pydantic models using composable format, regex, and JSON parsers."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [
     {name = "Odos Matthews", email = "odosmatthews@gmail.com"}
 ]
-keywords = ["pydantic", "parsing", "pattern-matching", "validation"]
+keywords = ["pydantic", "parsing", "string-parsing", "formatparse", "regex", "json", "validation"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",

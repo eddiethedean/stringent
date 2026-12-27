@@ -18,7 +18,7 @@ Keep the PyPI installation command consistent across the README, homepage and ge
 
 ## Example conventions
 
-The test suite discovers fenced Python examples in the README and every Markdown page under `docs/`. Blocks on one page share definitions in order. Tests also run each documentation block in a fresh namespace unless the paragraph directly above it begins with `**Continue with `. Name the definitions and the section where readers can find them. Keep the first example on each page self-contained. Tests type-check all Python blocks together per page with strict mypy. Put an **Output:** heading followed by a plain fenced block immediately after an example to assert its printed output.
+The test suite discovers fenced Python examples in the README and every Markdown page under `docs/`. Blocks on one page share definitions in order. Tests also run each README and documentation block in a fresh namespace unless the paragraph directly above it begins with `**Continue with `. Name the definitions and the section where readers can find them. Keep the first example on each page self-contained. Tests type-check all Python blocks together per page with strict mypy. Put an **Output:** heading followed by a plain fenced block immediately after an example to assert its printed output.
 
 Use absolute HTTPS URLs for README links and badge images so they resolve on PyPI. The link checker verifies repository files locally and checks Read the Docs pages and anchors against the generated site. External services are not contacted.
 

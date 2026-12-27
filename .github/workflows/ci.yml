@@ -88,11 +88,20 @@ jobs:
         run: |
           uv venv "$RUNNER_TEMP/consumer"
           uv pip install --python "$RUNNER_TEMP/consumer/bin/python" dist/*.whl mypy pytest
-          cp tests/test_typing.py "$RUNNER_TEMP/"
-          .venv/bin/python -c 'from scripts.examples import ROOT, examples; print(examples(ROOT/"README.md")[0].code)' > "$RUNNER_TEMP/quickstart.py"
+          cp tests/test_typing.py scripts/examples.py README.md "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
-          consumer/bin/python quickstart.py
-          consumer/bin/python -m mypy --strict quickstart.py test_typing.py
+          consumer/bin/python - <<'PY'
+          from importlib.metadata import metadata
+          from pathlib import Path
+          from examples import examples, run
+
+          page = Path("README.md")
+          assert metadata("stringent").get_payload().strip() == page.read_text().strip()
+          blocks = examples(page)
+          assert len(run(page)) == len(blocks) > 0
+          Path("readme_examples.py").write_text("\n\n".join(block.code for block in blocks))
+          PY
+          consumer/bin/python -m mypy --strict readme_examples.py test_typing.py
           consumer/bin/python -m pytest test_typing.py
       - uses: actions/upload-artifact@v7
         with:

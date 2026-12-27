@@ -17,6 +17,10 @@ Commit the generated `docs/signatures.md` with public API changes. CI verifies i
 
 The test suite discovers fenced Python examples in the README and every Markdown page under `docs/`. Blocks on one page share definitions in order. Put an **Output:** heading followed by a plain fenced block immediately after an example to assert its printed output.
 
+Use absolute HTTPS URLs for README links and badge images so they resolve on PyPI. The link checker verifies repository files locally and checks Read the Docs pages and anchors against the generated site. External services are not contacted.
+
+Every Python block in the README should assert a result or include checked output. CI compares the installed wheel description with the README and runs its examples against the installed package.
+
 Use one of these comments on the first line of a block when needed.
 
 - `# example: isolated` runs with fresh definitions.

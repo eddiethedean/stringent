@@ -1,121 +1,58 @@
-# Getting Started
+# Getting started
 
-Welcome to `stringent`! This guide will help you get started with parsing strings into Pydantic models using flexible pattern matching.
-
-## What is stringent?
-
-`stringent` is a powerful Python library that seamlessly parses strings into Pydantic models using pattern matching. It eliminates the need for manual parsing logic by automatically handling multiple data formats (dictionaries, strings, JSON) with a single, declarative definition.
-
-### Key Benefits
-
-- **Flexible Pattern Matching** - Parse strings using format-like patterns
-- **Pattern Chaining** - Support multiple formats with automatic fallback
-- **Type Safety** - Built on Pydantic 2.0+ for robust validation
-- **Zero Boilerplate** - Automatic parsing without manual code
-- **High Performance** - Powered by `formatparse` (Rust-based, 1.6x faster than alternatives)
-
-## Installation
-
-Install `stringent` using pip:
+Install Stringent on Python 3.11 or later.
 
 ```bash
 pip install stringent
 ```
 
-## Requirements
-
-- **Python** 3.10 or higher
-- **Pydantic** 2.0 or higher
-- **formatparse** 0.6.0 or higher
-
-## Quick Example
-
-Here's a simple example to get you started:
+## Extract a dictionary
 
 ```python
-from pydantic import BaseModel, EmailStr
-from stringent import parse, ParsableModel
+from stringent import Format
 
-class Info(BaseModel):
-    name: str
-    age: int
-    city: str
-
-class Record(ParsableModel):
-    id: int
-    info: Info = parse('{name} | {age} | {city}')
-    email: EmailStr
-
-# Parse a string into the model
-data = {
-    "id": 1,
-    "info": "Alice | 30 | New York",
-    "email": "alice@example.com"
-}
-
-record = Record(**data)
-print(record.info.name)
-print(record.info.age)
+reading = Format("{station}={value}")
+assert reading.parse("oak=3.5") == {"station": "oak", "value": "3.5"}
 ```
 
-**Output:**
-```
-Alice
-30
-```
+Plain placeholders capture strings. A format specifier such as `{count:d}` can extract a number directly. Stringent strips outer whitespace from format inputs and text captures.
 
-## Key Concepts
-
-### ParsePattern
-
-A `ParsePattern` is created using the `parse()` function with a format string:
+## Validate the result
 
 ```python
-from stringent import parse
+from typing import Annotated
+from pydantic import BaseModel, TypeAdapter
 
-pattern = parse('{name} | {age} | {city}')
+
+class Reading(BaseModel):
+    station: str
+    value: float
+
+
+ParsedReading = Annotated[Reading, reading]
+adapter = TypeAdapter(list[ParsedReading])
+rows = adapter.validate_python(["oak=3.5", {"station": "pine", "value": 8}])
+assert [row.value for row in rows] == [3.5, 8.0]
 ```
 
-The format string uses the same syntax as Python's `str.format()` method, with field names in curly braces.
+`Annotated` attaches the parser to the input type. After validation you have ordinary `Reading` instances. Use `model_validate` or `TypeAdapter.validate_python` at the input boundary so type checkers can distinguish raw inputs from validated objects.
 
-### ParsableModel
-
-`ParsableModel` is a base class that extends Pydantic's `BaseModel` with automatic string parsing capabilities. When you define a field with a `ParsePattern`, the model will automatically parse string values using that pattern.
-
-### Pattern Chaining
-
-You can chain multiple patterns together using the `|` operator:
+## Give a model its own parser
 
 ```python
-info: Info = parse('{name} | {age} | {city}') | parse('{name} {age} {city}')
+from stringent import Json, ParsableModel
+
+
+class Sensor(ParsableModel):
+    parser = Json() | reading
+    station: str
+    value: float
+
+
+assert Sensor.parse("oak=3.5") == Sensor.model_validate('{"station":"oak","value":3.5}')
+assert Sensor.parse("oak:3.5", parser=Format("{station}:{value}")) == Sensor(
+    **reading.parse("oak=3.5")
+)
 ```
 
-This allows the model to handle multiple string formats for the same field.
-
-## Common Use Cases
-
-### API Integration
-Handle inconsistent data formats from different endpoints without writing custom parsers.
-
-### Data Migration
-Parse legacy data formats while maintaining type safety and validation.
-
-### Log Processing
-Parse structured log entries into validated models for analysis.
-
-### ETL Pipelines
-Transform unstructured strings into typed data structures automatically.
-
-## Next Steps
-
-- **[Basic Usage Guide](basic-usage.md)** - Detailed examples and common patterns
-- **[Advanced Patterns](advanced-patterns.md)** - Union types, inheritance, and complex scenarios
-- **[User Guides](user-guides/quick-reference.md)** - Quick reference, migration, best practices, and troubleshooting
-- **[API Reference](api-reference.md)** - Complete API documentation
-
-## Need Help?
-
-- Check the [Troubleshooting Guide](user-guides/troubleshooting.md) for common issues
-- Review [Best Practices](user-guides/best-practices.md) for tips and patterns
-- See [Examples](basic-usage.md) for real-world usage patterns
-
+The override applies to that call only. Structured inputs continue through Pydantic directly. See [error handling](error-handling.md) for recovery and [basic usage](basic-usage.md) for field patterns.

@@ -2,14 +2,14 @@
 
 import json
 import re
-from typing import Any
+from typing import Annotated, Any
 
 import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 from pydantic import BaseModel
 
-from stringent import ParsableModel, ParseResult, parse, parse_json, parse_regex
+from stringent import Format, Json, ParsableModel, ParseResult, Regex
 
 # Helper strategy for safe text (no control characters, no pattern-breaking chars)
 # Use only printable ASCII (32-126) excluding pattern-breaking characters
@@ -74,13 +74,13 @@ def regex_pattern_strategy() -> st.SearchStrategy[str]:
     return st.lists(named_group, min_size=1, max_size=3).map(lambda groups: " ".join(groups))
 
 
-# Property-based tests for ParsePattern
+# Property-based tests for Format
 
 
 @given(safe_text, safe_text, st.integers())
 def test_parse_pattern_round_trip(name: str, city: str, age: int) -> None:
     """Test round-trip property: format -> parse -> verify."""
-    pattern = parse("{name} | {age} | {city}")
+    pattern = Format("{name} | {age} | {city}")
     input_str = f"{name} | {age} | {city}"
     result = pattern.parse(input_str)
 
@@ -93,7 +93,7 @@ def test_parse_pattern_round_trip(name: str, city: str, age: int) -> None:
 @given(safe_text, st.floats(allow_nan=False, allow_infinity=False))
 def test_parse_pattern_with_floats(name: str, value: float) -> None:
     """Test parsing with float values."""
-    pattern = parse("{name} | {value}")
+    pattern = Format("{name} | {value}")
     input_str = f"{name} | {value}"
     result = pattern.parse(input_str)
 
@@ -106,7 +106,7 @@ def test_parse_pattern_with_floats(name: str, value: float) -> None:
 @given(safe_text)
 def test_parse_pattern_whitespace_handling(text: str) -> None:
     """Test that leading/trailing whitespace is stripped."""
-    pattern = parse("{value}")
+    pattern = Format("{value}")
     # Add whitespace
     padded_text = f"  {text}  "
     result = pattern.parse(padded_text)
@@ -118,7 +118,7 @@ def test_parse_pattern_whitespace_handling(text: str) -> None:
 @given(safe_text, safe_text)
 def test_parse_pattern_matching_consistency(name: str, city: str) -> None:
     """Test that matching strings always parse successfully."""
-    pattern = parse("{name} | {city}")
+    pattern = Format("{name} | {city}")
     input_str = f"{name} | {city}"
     result = pattern.parse(input_str)
 
@@ -133,7 +133,7 @@ def test_parse_pattern_non_matching_raises_error(text: str) -> None:
     """Test that non-matching strings raise ValueError."""
     assume("|" not in text)  # If it contains |, it might accidentally match
 
-    pattern = parse("{name} | {age} | {city}")
+    pattern = Format("{name} | {age} | {city}")
     # This string doesn't have the right structure
     if "|" not in text:
         with pytest.raises(ValueError):
@@ -143,7 +143,7 @@ def test_parse_pattern_non_matching_raises_error(text: str) -> None:
 @given(safe_text, safe_text)
 def test_parse_pattern_optional_fields_present(name: str, city: str) -> None:
     """Test optional fields when they are present."""
-    pattern = parse("{name} | {age?} | {city}")
+    pattern = Format("{name} | {age?} | {city}")
     input_str = f"{name} | 30 | {city}"
     result = pattern.parse(input_str)
 
@@ -155,24 +155,23 @@ def test_parse_pattern_optional_fields_present(name: str, city: str) -> None:
 @given(safe_text, safe_text)
 def test_parse_pattern_optional_fields_missing(name: str, city: str) -> None:
     """Test optional fields when they are missing."""
-    pattern = parse("{name} | {age?} | {city}")
+    pattern = Format("{name} | {age?} | {city}")
     # Try without the optional field
     input_str = f"{name} | {city}"
     result = pattern.parse(input_str)
 
     assert result["name"].strip() == name.strip()
     assert result["city"].strip() == city.strip()
-    # Optional field may or may not be in result depending on implementation
-    # The key is that parsing succeeds
+    assert "age" not in result
 
 
-# Fuzzing tests for ParsePattern
+# Fuzzing tests for Format
 
 
 @given(safe_text)
 def test_parse_pattern_unicode_support(text: str) -> None:
     """Test parsing with unicode characters."""
-    pattern = parse("{value}")
+    pattern = Format("{value}")
     result = pattern.parse(text)
 
     # parse library strips whitespace
@@ -182,7 +181,7 @@ def test_parse_pattern_unicode_support(text: str) -> None:
 @given(safe_text)
 def test_parse_pattern_special_characters(text: str) -> None:
     """Test parsing with special characters (excluding pattern delimiters)."""
-    pattern = parse("{value}")
+    pattern = Format("{value}")
     result = pattern.parse(text)
 
     # parse library strips whitespace
@@ -192,7 +191,7 @@ def test_parse_pattern_special_characters(text: str) -> None:
 @given(st.text())
 def test_parse_pattern_empty_string_handling(text: str) -> None:
     """Test handling of empty strings."""
-    pattern = parse("{value}")
+    pattern = Format("{value}")
 
     # Filter out control characters that cause issues
     if any(ord(c) < 32 or ord(c) > 126 for c in text) or "|" in text or "{" in text:
@@ -216,13 +215,13 @@ def test_parse_pattern_empty_string_handling(text: str) -> None:
 def test_parse_pattern_very_long_strings(length: int) -> None:
     """Test with very long strings."""
     long_text = "a" * length
-    pattern = parse("{value}")
+    pattern = Format("{value}")
     result = pattern.parse(long_text)
 
     assert result["value"] == long_text
 
 
-# Property-based tests for ChainedParsePattern
+# Property-based tests for Chain
 
 
 @given(
@@ -237,8 +236,8 @@ def test_parse_pattern_very_long_strings(length: int) -> None:
 )
 def test_chained_pattern_fallback_behavior(name: str, age: int) -> None:
     """Test that chained patterns try patterns in order."""
-    pattern1 = parse("{name} | {age}")
-    pattern2 = parse("{name} {age}")
+    pattern1 = Format("{name} | {age}")
+    pattern2 = Format("{name} {age}")
     chained = pattern1 | pattern2
 
     # First pattern should match
@@ -273,8 +272,8 @@ def test_chained_pattern_fallback_behavior(name: str, age: int) -> None:
 def test_chained_pattern_order_independence(name: str, city: str) -> None:
     """Test that non-overlapping patterns work regardless of order."""
     # Create two patterns that don't overlap
-    pattern1 = parse("{name} | {city}")
-    pattern2 = parse("{name}-{city}")
+    pattern1 = Format("{name} | {city}")
+    pattern2 = Format("{name}-{city}")
 
     chained1 = pattern1 | pattern2
     chained2 = pattern2 | pattern1
@@ -313,9 +312,9 @@ def test_chained_pattern_order_independence(name: str, city: str) -> None:
 )
 def test_chained_pattern_associativity(name: str, age: int, city: str) -> None:
     """Test that chaining is associative."""
-    p1 = parse("{name} | {age}")
-    p2 = parse("{name} {age}")
-    p3 = parse("{name}-{age}")
+    p1 = Format("{name} | {age}")
+    p2 = Format("{name} {age}")
+    p3 = Format("{name}-{age}")
 
     chained1 = (p1 | p2) | p3
     chained2 = p1 | (p2 | p3)
@@ -325,7 +324,7 @@ def test_chained_pattern_associativity(name: str, age: int, city: str) -> None:
     assert len(chained1.patterns) == 3
 
 
-# Property-based tests for RegexParsePattern
+# Property-based tests for Regex
 
 
 @given(
@@ -337,7 +336,7 @@ def test_chained_pattern_associativity(name: str, age: int, city: str) -> None:
 def test_regex_pattern_matching(name: str, year: int) -> None:
     """Test regex pattern matching with named groups."""
     pattern_str = r"(?P<name>\w+) (?P<year>\d{4})"
-    pattern = parse_regex(pattern_str)
+    pattern = Regex(pattern_str)
 
     input_str = f"{name} {year}"
     result = pattern.parse(input_str)
@@ -356,7 +355,7 @@ def test_regex_pattern_named_groups(name: str, message: str) -> None:
     """Test that named groups are correctly extracted."""
     # Use a pattern that matches the input
     pattern_str = r"(?P<name>\w+) (?P<message>.+)"
-    pattern = parse_regex(pattern_str)
+    pattern = Regex(pattern_str)
 
     input_str = f"{name} {message}"
     result = pattern.parse(input_str)
@@ -373,11 +372,8 @@ def test_regex_pattern_invalid_regex_raises_error(pattern_str: str) -> None:
     """Test that invalid regex patterns raise errors during initialization."""
     # Try to create a regex pattern - might be valid or invalid
     try:
-        pattern = parse_regex(pattern_str)
+        pattern = Regex(pattern_str)
         # If it's valid, check if it has named groups
-        # RegexParsePattern will raise ValueError if no named groups
-        # We can't access compiled_regex directly since ParsePattern doesn't have it
-        # Just verify the pattern was created (it will raise ValueError if invalid)
         assert pattern is not None
     except (ValueError, re.error):
         pass  # Expected for invalid patterns
@@ -398,7 +394,7 @@ class SimpleRecord(ParsableModel):
     """Simple parsable model for testing."""
 
     id: int
-    info: SimpleInfo = parse("{name} | {age} | {city}")  # type: ignore[assignment]
+    info: Annotated[SimpleInfo, Format("{name} | {age} | {city}")]
     email: str
 
 
@@ -412,12 +408,12 @@ def test_parsable_model_string_to_model(name: str, age: int, city: str, email: s
     }
     record = SimpleRecord(**data)  # type: ignore[arg-type]
 
-    assert record.id == 1  # type: ignore[attr-defined]
+    assert record.id == 1
     # parse library strips whitespace, so compare stripped
-    assert record.info.name.strip() == name.strip()  # type: ignore[attr-defined]
-    assert record.info.age == age  # type: ignore[attr-defined]
-    assert record.info.city.strip() == city.strip()  # type: ignore[attr-defined]
-    assert record.email == email  # type: ignore[attr-defined]
+    assert record.info.name.strip() == name.strip()
+    assert record.info.age == age
+    assert record.info.city.strip() == city.strip()
+    assert record.email == email
 
 
 class NestedInfo(BaseModel):
@@ -429,7 +425,7 @@ class NestedInfo(BaseModel):
 class NestedRecord(ParsableModel):
     """Model with nested ParsableModel."""
 
-    outer: NestedInfo = parse("{value}")  # type: ignore[assignment]
+    outer: Annotated[NestedInfo, Format("{value}")]
 
 
 @given(safe_text)
@@ -439,13 +435,13 @@ def test_parsable_model_nested_parsing(text: str) -> None:
     record = NestedRecord(**data)  # type: ignore[arg-type]
 
     # parse library strips whitespace
-    assert record.outer.value.strip() == text.strip()  # type: ignore[attr-defined]
+    assert record.outer.value.strip() == text.strip()
 
 
 class ModelWithPattern(ParsableModel):
     """Model with class-level parse pattern."""
 
-    _model_parse_pattern = "{id} | {name} | {age}"
+    parser = Format("{id} | {name} | {age}")
 
     id: int
     name: str
@@ -458,10 +454,10 @@ def test_parsable_model_class_defined_pattern(record_id: int, name: str, age: in
     input_str = f"{record_id} | {name} | {age}"
     record = ModelWithPattern.parse(input_str)
 
-    assert record.id == record_id  # type: ignore[attr-defined]
+    assert record.id == record_id
     # parse library strips whitespace
-    assert record.name.strip() == name.strip()  # type: ignore[attr-defined]
-    assert record.age == age  # type: ignore[attr-defined]
+    assert record.name.strip() == name.strip()
+    assert record.age == age
 
 
 # Property-based tests for Error Recovery
@@ -475,7 +471,7 @@ def test_error_recovery_collects_errors(name: str, city: str) -> None:
     class ErrorModel(ParsableModel):
         """Model for testing error recovery."""
 
-        _model_parse_pattern = "{name} | {age} | {city}"
+        parser = Format("{name} | {age} | {city}")
 
         name: str
         age: int  # This will fail if we provide invalid input
@@ -483,12 +479,11 @@ def test_error_recovery_collects_errors(name: str, city: str) -> None:
 
     # Use invalid age to trigger error
     input_str = f"{name} | invalid | {city}"
-    result = ErrorModel.parse_with_recovery(input_str, strict=False)
+    result = ErrorModel.try_parse(input_str)
 
     assert isinstance(result, ParseResult)
     assert len(result.errors) > 0
-    # Should have partial data
-    assert "name" in result.data or "city" in result.data
+    assert result.partial == {"name": name.strip(), "city": city.strip()}
 
 
 @given(safe_text, st.integers(), safe_text)
@@ -498,7 +493,7 @@ def test_error_recovery_vs_normal_parsing(name: str, age: int, city: str) -> Non
     class TestModel(ParsableModel):
         """Model for testing."""
 
-        _model_parse_pattern = "{name} | {age} | {city}"
+        parser = Format("{name} | {age} | {city}")
 
         name: str
         age: int
@@ -509,23 +504,9 @@ def test_error_recovery_vs_normal_parsing(name: str, age: int, city: str) -> Non
     # Normal parsing
     record1 = TestModel.parse(input_str)
 
-    # Error recovery (should succeed and return model instance when no errors)
-    result = TestModel.parse_with_recovery(input_str, strict=False)
-    # When parsing succeeds, parse_with_recovery returns the model instance, not ParseResult
-    if isinstance(result, ParseResult):
-        # If it's a ParseResult, there were errors - verify it's empty
-        assert result  # Should be truthy (no errors)
-        record2 = result.data
-        # Both should have the same data (compare stripped since parse strips whitespace)
-        assert record1.name.strip() == str(record2.get("name", "")).strip()  # type: ignore[attr-defined]
-        assert record1.age == record2.get("age")  # type: ignore[attr-defined]
-        assert record1.city.strip() == str(record2.get("city", "")).strip()  # type: ignore[attr-defined]
-    else:
-        # Success case - returns model instance directly
-        assert isinstance(result, TestModel)
-        assert record1.name.strip() == result.name.strip()  # type: ignore[attr-defined]
-        assert record1.age == result.age  # type: ignore[attr-defined]
-        assert record1.city.strip() == result.city.strip()  # type: ignore[attr-defined]
+    result = TestModel.try_parse(input_str)
+    assert result.ok
+    assert result.unwrap() == record1
 
 
 # Edge case fuzzing
@@ -534,7 +515,7 @@ def test_error_recovery_vs_normal_parsing(name: str, age: int, city: str) -> Non
 @given(st.text())
 def test_json_parsing_edge_cases(json_str: str) -> None:
     """Test JSON parsing with various edge cases."""
-    pattern = parse_json()
+    pattern = Json()
 
     # Try to parse - might be valid or invalid JSON
     try:
@@ -557,7 +538,7 @@ def test_json_parsing_edge_cases(json_str: str) -> None:
 )
 def test_json_parsing_nested_structures(data: dict[str, Any]) -> None:
     """Test JSON parsing with nested structures."""
-    pattern = parse_json()
+    pattern = Json()
     json_str = json.dumps(data)
     result = pattern.parse(json_str)
 
@@ -567,7 +548,7 @@ def test_json_parsing_nested_structures(data: dict[str, Any]) -> None:
 @given(safe_text)
 def test_pattern_edge_cases_single_field(value: str) -> None:
     """Test patterns with single field."""
-    pattern = parse("{value}")
+    pattern = Format("{value}")
     result = pattern.parse(value)
     # parse library strips whitespace
     assert result["value"].strip() == value.strip()
@@ -579,7 +560,7 @@ def test_type_coercion_edge_cases(value: Any) -> None:
     # Convert to string for pattern
     value_str = str(value)
 
-    pattern = parse("{value}")
+    pattern = Format("{value}")
     result = pattern.parse(value_str)
 
     # parse library returns strings and strips whitespace, so we verify the string representation
@@ -592,7 +573,7 @@ def test_type_coercion_edge_cases(value: Any) -> None:
 @given(safe_text)
 def test_parse_pattern_unicode_emoji(text: str) -> None:
     """Test parsing with unicode and emoji characters."""
-    pattern = parse("{value}")
+    pattern = Format("{value}")
     result = pattern.parse(text)
 
     # parse library strips whitespace
@@ -605,7 +586,7 @@ def test_parse_pattern_many_fields(field_values: list[str]) -> None:
     # Create a pattern with many fields
     field_names = [f"field{i}" for i in range(len(field_values))]
     pattern_str = " | ".join(f"{{{name}}}" for name in field_names)
-    pattern = parse(pattern_str)
+    pattern = Format(pattern_str)
 
     # Create input string
     input_str = " | ".join(field_values)
@@ -620,7 +601,7 @@ def test_parse_pattern_many_fields(field_values: list[str]) -> None:
 @given(safe_text, st.integers(min_value=-1000, max_value=1000))
 def test_parse_pattern_negative_numbers(name: str, age: int) -> None:
     """Test parsing with negative numbers."""
-    pattern = parse("{name} | {age}")
+    pattern = Format("{name} | {age}")
     input_str = f"{name} | {age}"
     result = pattern.parse(input_str)
 

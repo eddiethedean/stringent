@@ -71,3 +71,7 @@ venv.bak/
 .DS_Store
 Thumbs.db
 
+
+.benchmarks/
+benchmarks.json
+.zensical/

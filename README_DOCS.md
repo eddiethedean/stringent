@@ -1,54 +1,26 @@
-# Documentation Setup
+# Documentation development
 
-This repository uses [MkDocs](https://www.mkdocs.org/) with the [Material theme](https://squidfunk.github.io/mkdocs-material/) for documentation, and is configured for deployment on [Read the Docs](https://readthedocs.org/).
-
-## Local Development
-
-To build and preview the documentation locally:
+Zensical reads [zensical.toml](zensical.toml) and the Markdown pages in `docs/`. Use Python 3.11 for reproducible generated signatures.
 
 ```bash
-# Install documentation dependencies
-pip install -r docs/requirements.txt
-
-# Serve documentation locally (with live reload)
-mkdocs serve
-
-# Build documentation
-mkdocs build
+uv sync --locked --python 3.11 --all-groups
+uv run --no-sync python -m scripts.reference
+uv run --no-sync python -m scripts.examples
+uv run --no-sync zensical build --clean --strict
+uv run --no-sync python -m scripts.check_links
+uv run --no-sync zensical serve
 ```
 
-The documentation will be available at `http://127.0.0.1:8000` when using `mkdocs serve`.
+Commit the generated `docs/signatures.md` with public API changes. CI verifies it using `python -m scripts.reference --check`. The [Read the Docs build](.readthedocs.yaml) uses the locked documentation group and publishes the generated HTML.
 
-## Read the Docs Configuration
+## Example conventions
 
-The repository is configured for Read the Docs deployment via `.readthedocs.yaml`:
+The test suite discovers fenced Python examples in the README and every Markdown page under `docs/`. Blocks on one page share definitions in order. Put an **Output:** heading followed by a plain fenced block immediately after an example to assert its printed output.
 
-- **Build system**: MkDocs
-- **Python version**: 3.11
-- **Documentation formats**: HTML, PDF, EPUB
+Use one of these comments on the first line of a block when needed.
 
-### Setting up on Read the Docs
+- `# example: isolated` runs with fresh definitions.
+- `# example: raises ParseMismatch` requires the named exception.
+- `# example: skip legacy dependency` skips a deliberately illustrative block. Include a reason.
 
-1. Go to [Read the Docs](https://readthedocs.org/) and import your repository
-2. The configuration in `.readthedocs.yaml` will be automatically detected
-3. Read the Docs will build and host your documentation automatically
-
-### Documentation Structure
-
-- `docs/` - All documentation source files (Markdown)
-- `mkdocs.yml` - MkDocs configuration
-- `.readthedocs.yaml` - Read the Docs build configuration
-- `docs/requirements.txt` - Documentation dependencies
-
-## Documentation Files
-
-- `index.md` - Homepage and overview
-- `getting-started.md` - Installation and quick start
-- `basic-usage.md` - Core usage patterns
-- `json-parsing.md` - JSON parsing features
-- `regex-parsing.md` - Regex pattern matching
-- `error-handling.md` - Error handling and recovery
-- `fastapi-integration.md` - FastAPI integration guide
-- `advanced-patterns.md` - Advanced usage patterns
-- `api-reference.md` - Complete API documentation
-
+Use `uv run --no-sync python -m scripts.capture_example_outputs` to inspect output as JSON.

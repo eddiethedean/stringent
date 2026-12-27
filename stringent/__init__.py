@@ -1,65 +1,44 @@
-"""
-Stringent - Parse strings into Pydantic models using pattern matching.
+"""Composable string parsers for Pydantic models and Annotated types."""
 
-Stringent is a powerful Python library that seamlessly parses strings into Pydantic models
-using flexible pattern matching. Whether you're working with pipe-separated values,
-space-separated data, JSON strings, or custom formats, stringent makes it easy to convert
-unstructured strings into validated, type-safe Python objects.
+from importlib.metadata import PackageNotFoundError, version
 
-Key Features:
-    - Flexible pattern matching with format-like patterns
-    - Pattern chaining for multiple format support
-    - Automatic input handling (dicts, strings, JSON)
-    - Pydantic 2.0+ integration for robust validation
-    - JSON parsing with automatic fallback
-    - Regex pattern support with named groups
-    - Union types for organizing parsing strategies
-    - Inheritance support for parse patterns
-
-Example:
-    ```python
-    from pydantic import BaseModel
-    from stringent import parse, ParsableModel
-
-    class Info(BaseModel):
-        name: str
-        age: int
-        city: str
-
-    class Record(ParsableModel):
-        id: int
-        info: Info = parse('{name} | {age} | {city}')
-        email: str
-
-    # Parse string automatically
-    record = Record(
-        id=1,
-        info="Alice | 30 | NYC",
-        email="alice@example.com"
-    )
-    print(record.info.name)  # "Alice"
-    ```
-
-For more information, see the documentation at https://py-stringent.readthedocs.io/
-"""
-
-from stringent.parser import (
-    JsonParsableModel,
-    ParsableModel,
-    ParsePattern,
-    ParseResult,
-    parse,
-    parse_json,
-    parse_regex,
+from stringent.errors import (
+    ParseConfigError,
+    ParseConversionError,
+    ParseLimitError,
+    ParseMismatch,
+    PatternSyntaxError,
+    StringentError,
 )
+from stringent.json import Json
+from stringent.models import ParsableModel
+from stringent.patterns import Chain, Format, Parser, Pattern
+from stringent.recovery import ParseError, ParseResult
+from stringent.regex import Regex
 
 __all__ = [
-    "JsonParsableModel",
+    "Chain",
+    "Format",
+    "Json",
     "ParsableModel",
-    "ParsePattern",
+    "ParseConfigError",
+    "ParseConversionError",
+    "ParseError",
+    "ParseLimitError",
+    "ParseMismatch",
     "ParseResult",
-    "parse",
-    "parse_json",
-    "parse_regex",
+    "Parser",
+    "Pattern",
+    "PatternSyntaxError",
+    "Regex",
+    "StringentError",
 ]
-__version__ = "0.4.0"
+
+try:
+    __version__ = version("stringent")
+except PackageNotFoundError:
+    import tomllib
+    from pathlib import Path
+
+    with (Path(__file__).parents[1] / "pyproject.toml").open("rb") as metadata:
+        __version__ = tomllib.load(metadata)["project"]["version"]

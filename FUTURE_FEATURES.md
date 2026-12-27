@@ -2,6 +2,10 @@
 
 This document outlines potential future features and improvements for the `stringent` library.
 
+## Delivered in 0.4.0
+
+The [changelog](CHANGELOG.md) covers the parser-based interface, parser protocol, typed package, bounded optional matching, compilation caches, executable examples and release automation. The examples below are design sketches for potential extensions.
+
 ## High Priority Features
 
 ### 1. Pattern Serialization (Round-trip Support)
@@ -30,27 +34,19 @@ serialized = record.serialize()  # Returns "Alice | 30 | NYC"
 ```python
 from datetime import datetime
 
+
 def parse_date(value: str) -> datetime:
     return datetime.strptime(value, "%Y-%m-%d")
 
+
 class Record(ParsableModel):
-    created: datetime = parse("{created}", converter=parse_date)
+    parser = Format("{created}", converter=parse_date)
+    created: datetime
 ```
 
-### 3. Pattern Validation and Compilation Checks
-**Description:** Validate patterns at definition time, not just at parse time.
+### 3. Check patterns against model fields
 
-**Use Case:**
-- Catch pattern errors early
-- Better IDE support
-- Pattern linting
-
-**Example:**
-```python
-# Would raise PatternError at class definition time
-class Record(ParsableModel):
-    info: Info = parse("{name} | {age} | {city}")  # Validated immediately
-```
+Format and regex syntax is already checked at construction. A linter could also compare capture names with model fields and validation aliases to detect typos before the first input arrives.
 
 ### 4. Enhanced Error Messages
 **Description:** More descriptive error messages with suggestions and context.
@@ -63,7 +59,7 @@ class Record(ParsableModel):
 **Example:**
 ```python
 # Current: "String 'Alice 30' does not match pattern '{name} | {age} | {city}'"
-# Enhanced: "String 'Alice 30' does not match pattern '{name} | {age} | {city}'. 
+# Enhanced: "String 'Alice 30' does not match pattern '{name} | {age} | {city}'.
 #           Did you mean to use '{name} {age} {city}'? Missing delimiter '|'."
 ```
 
@@ -95,10 +91,11 @@ result = debug_pattern("{name} | {age}", "Alice | 30")
 
 **Example:**
 ```python
-from stringent import parse_xml, parse_yaml, parse_toml
+from stringent import Json, Toml, Yaml
+
 
 class Config(ParsableModel):
-    settings: Settings = parse_yaml() | parse_toml() | parse_json()
+    settings: Annotated[Settings, Yaml() | Toml() | Json()]
 ```
 
 ### 7. Pattern Templates and Variables
@@ -116,8 +113,9 @@ from stringent import PatternTemplate
 pipe_template = PatternTemplate("{field1} | {field2} | {field3}")
 space_template = PatternTemplate("{field1} {field2} {field3}")
 
+
 class Record(ParsableModel):
-    info: Info = pipe_template(field1="name", field2="age", field3="city")
+    info: Annotated[Info, pipe_template(field1="name", field2="age", field3="city")]
 ```
 
 ### 8. Conditional Pattern Matching
@@ -131,10 +129,9 @@ class Record(ParsableModel):
 **Example:**
 ```python
 class Record(ParsableModel):
-    data: Info = parse_if(
-        lambda s: s.startswith("{"),
-        parse_json()
-    ) | parse("{name} | {age} | {city}")
+    data: Annotated[
+        Info, When(lambda s: s.startswith("{"), Json()) | Format("{name} | {age} | {city}")
+    ]
 ```
 
 ### 9. Pattern Composition and Reuse
@@ -147,26 +144,16 @@ class Record(ParsableModel):
 
 **Example:**
 ```python
-name_pattern = parse("{name}")
-age_pattern = parse("{age}")
-city_pattern = parse("{city}")
+name_pattern = Format("{name}")
+age_pattern = Format("{age}")
+city_pattern = Format("{city}")
 
-full_pattern = name_pattern | age_pattern | city_pattern
+full_pattern = Join([name_pattern, age_pattern, city_pattern], separator=" | ")
 ```
 
 ### 10. Performance Optimizations
-**Description:** Caching, compilation optimizations, and performance profiling.
 
-**Use Case:**
-- High-throughput applications
-- Batch processing
-- Performance-critical code
-
-**Improvements:**
-- Pattern compilation caching
-- Compiled regex optimization
-- Lazy pattern evaluation
-- Parallel parsing for batch operations
+Extend benchmarks to batch workloads and profile realistic mixes of formats before adding further caches.
 
 ### 11. Async Support
 **Description:** Async/await support for parsing operations.
@@ -214,7 +201,7 @@ for record in parser.parse_stream(file_handle):
 ```python
 class Record(ParsableModel):
     _pattern_version = "2.0"
-    info: Info = parse_v2("{name} | {age} | {city}") | parse_v1("{name},{age},{city}")
+    info: Annotated[Info, Versioned("2.0", Format("{name} | {age} | {city}"))]
 ```
 
 ### 14. Pattern Metrics and Analytics
@@ -236,9 +223,7 @@ class Record(ParsableModel):
 **Example:**
 ```python
 class Record(ParsableModel):
-    info: Info = parse("{name} | {age} | {city}", delimiter="|")
-    # Or
-    info: Info = parse("{name} | {age} | {city}", delimiters=["|", ",", ";"])
+    info: Annotated[Info, Delimited(["name", "age", "city"], delimiters=["|", ",", ";"])]
 ```
 
 ### 16. Validation Hooks
@@ -256,8 +241,10 @@ def validate_age(age: int) -> int:
         raise ValueError("Invalid age")
     return age
 
+
 class Record(ParsableModel):
-    age: int = parse("{age}", validator=validate_age)
+    parser = Format("{age}")
+    age: Annotated[int, AfterValidator(validate_age)]
 ```
 
 ### 17. Pattern Testing Framework
@@ -272,29 +259,20 @@ class Record(ParsableModel):
 ```python
 from stringent.testing import PatternTestCase
 
+
 class TestRecordPattern(PatternTestCase):
-    pattern = Record._parse_patterns["info"][0]
-    
+    pattern = Format("{name} | {age} | {city}")
+
     def test_valid_inputs(self):
         self.assert_parses("Alice | 30 | NYC", {"name": "Alice", "age": "30", "city": "NYC"})
-    
+
     def test_invalid_inputs(self):
         self.assert_fails("Alice 30 NYC")
 ```
 
 ### 18. IDE Support and Type Stubs
-**Description:** Enhanced IDE support with type hints and autocomplete.
 
-**Use Case:**
-- Better developer experience
-- Type safety
-- IDE integration
-
-**Improvements:**
-- Complete type stubs
-- Pattern autocomplete
-- Error highlighting
-- Refactoring support
+Add editor completions for pattern placeholders. The package already provides inline types, a py.typed marker, and mypy and Pyright checks.
 
 ### 19. Pattern Documentation Generator
 **Description:** Auto-generate documentation from pattern definitions.
@@ -305,22 +283,8 @@ class TestRecordPattern(PatternTestCase):
 - User guides
 
 ### 20. Benchmarking and Performance Tools
-**Description:** Built-in tools for benchmarking pattern performance.
 
-**Use Case:**
-- Performance testing
-- Optimization
-- Comparison
-
-**Example:**
-```python
-from stringent.benchmark import benchmark_patterns
-
-results = benchmark_patterns(
-    [pattern1, pattern2, pattern3],
-    test_data=["Alice | 30 | NYC", ...]
-)
-```
+Add longer-running historical comparisons to the existing benchmark suite and CI artifacts.
 
 ## Documentation and Developer Experience
 
@@ -348,9 +312,8 @@ results = benchmark_patterns(
 ## Infrastructure and Tooling
 
 ### 25. Better CI/CD Integration
-- Coverage reporting
-- Performance regression testing
-- Automated benchmarking
+
+Extend the Python matrix with native Windows and macOS wheel smoke tests.
 
 ### 26. Pre-commit Hooks
 - Pattern validation

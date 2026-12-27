@@ -2,6 +2,7 @@ import sys
 from unittest.mock import patch
 
 import pytest
+from pydantic import ValidationError
 
 from stringent import (
     Format,
@@ -44,7 +45,7 @@ def test_invalid_numeric_tail_pruned_before_fallback() -> None:
     assert pattern.parse("A|4") == {"id": "A", "last": 4}
 
 
-def test_json_limits_are_recoverable() -> None:
+def test_json_conversion_and_limit_errors_stop_fallback() -> None:
     class Guarded(ParsableModel):
         parser = Json() | Format("{name}")
         count: int
@@ -55,12 +56,15 @@ def test_json_limits_are_recoverable() -> None:
         oversized = '{"count":' + "9" * (limit + 1) + "}"
         with pytest.raises(ParseConversionError):
             Json().parse(oversized)
-        assert Guarded.try_validate(oversized).errors[0].type == "parse_conversion"
+        with pytest.raises(ValidationError) as caught:
+            Guarded.model_validate(oversized)
+        assert caught.value.errors()[0]["type"] == "parse_conversion"
     # The C decoder's nesting threshold varies by Python version and platform.
     with patch("stringent.json.json.loads", side_effect=RecursionError):
         with pytest.raises(ParseLimitError):
             Json().parse("{}")
-        assert Guarded.try_validate("{}").errors[0].type == "parse_limit"
+        with pytest.raises(ParseLimitError):
+            Guarded.model_validate("{}")
 
 
 def test_layout_limit() -> None:
@@ -99,6 +103,3 @@ def test_step_limit() -> None:
 
     with pytest.raises(ParseLimitError, match="32768 search steps"):
         Row.model_validate(exhausted)
-    result = Row.try_validate(exhausted)
-    assert result.partial == {}
-    assert [(e.field, e.type, e.input) for e in result.errors] == [("", "parse_limit", exhausted)]

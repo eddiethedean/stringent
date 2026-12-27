@@ -76,6 +76,5 @@ def test_parser_defaults_are_rejected_without_removing_constants() -> None:
 
 def test_model_validation_rejects_per_call_parsers() -> None:
     options: dict[str, Any] = {"parser": Format("id={id}")}
-    for method in (Item.model_validate, Item.try_validate):
-        with pytest.raises(TypeError, match="parser"):
-            method("id=4", **options)
+    with pytest.raises(TypeError, match="parser"):
+        Item.model_validate("id=4", **options)

@@ -78,8 +78,6 @@ def test_configuration_errors_abort_all_fallback(parser: Parser, error: type[Exc
     with pytest.raises(error):
         Record.model_validate("Ada")
     with pytest.raises(error):
-        Record.try_validate("Ada")
-    with pytest.raises(error):
         TypeAdapter(Annotated[dict[str, str], parser]).validate_python("Ada")
     with pytest.raises(error):
         TypeAdapter(Annotated[dict[str, str], parser] | str).validate_python("Ada")
@@ -110,7 +108,6 @@ def test_custom_parser_is_interchangeable_across_boundaries() -> None:
 
     field = TypeAdapter(Annotated[dict[str, str], tagged])
     assert Contact.model_validate("@Ada").name == "Ada"
-    assert Contact.try_validate("@Ada").unwrap().name == "Ada"
     assert (tagged | Format("user={name}")).parse("user=Ada") == tagged.parse("@Ada")
     assert (Json() | tagged).parse("@Ada") == tagged.parse("@Ada")
     assert field.validate_python("@Ada") == {"name": "Ada"}

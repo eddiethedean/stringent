@@ -36,7 +36,7 @@ assert reading == Reading.model_validate({"station": "oak", "value": 3.5})
 
 For a single extraction, `parse`, `formatparse`, or Python’s `re` can give you the named values you need. Pydantic lets you reuse custom input logic with `Annotated` and `BeforeValidator`. That works well when your data needs special handling.
 
-Stringent lets you [combine format, regex, and JSON parsers](chaining.md) with `|`. Only a `ParseMismatch` advances the chain. The generated input schema includes strings, and `ParsableModel.try_validate()` [preserves unaffected raw fields](error-handling.md) when validation fails.
+Stringent lets you [combine format, regex, and JSON parsers](chaining.md) with `|`. Only a `ParseMismatch` advances the chain. The input schema includes strings. Pydantic reports the exact field and list index in a [`ValidationError`](error-handling.md) when a nested value is invalid.
 
 For example, the `Reading` model above works inside `list[Reading]` without a separate validator for the list.
 
@@ -63,7 +63,7 @@ If you only need to check the shape of a string, use Pydantic’s `Field(pattern
 | Match typed or optional fields | [Format syntax](format-syntax.md) |
 | Parse one field or a collection | [Fields and collections](basic-usage.md) |
 | Accept several input formats | [Parser chains](chaining.md), [JSON](json-parsing.md) and [regex](regex-parsing.md) |
-| Keep usable inputs after a failure | [Error handling](error-handling.md) |
+| Inspect validation errors | [Error handling](error-handling.md) |
 | Write a custom parser | [Advanced patterns](advanced-patterns.md) |
 | Use request and response schemas | [FastAPI integration](fastapi-integration.md) |
 | Move a project to 0.4.0 | [Migration guide](user-guides/migration-guide.md) |

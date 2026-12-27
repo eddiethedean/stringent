@@ -26,27 +26,27 @@ class Record(ParsableModel):
 assert Record.model_validate("7::Ada | 31").person.age == 31
 ```
 
-## Update validation and recovery
+## Use Pydantic validation errors
 
-Call `Record.model_validate(data)` for both strings and dictionaries. For JSON documents use Pydantic’s `model_validate_json`. To collect errors, use `try_validate` and check `result.ok`. Recovery always returns a `ParseResult`. Testing that object directly raises `TypeError`. The `strict` option controls type coercion.
+Call `Record.model_validate(data)` for both strings and dictionaries. For JSON documents use `Record.model_validate_json(data)`. The `strict` option controls type coercion.
 
-### Nested failures
+Replace result checks with `try` and `except ValidationError`. A successful call returns a model. On failure, `exc.errors()` lists the problems and their locations. If you need the original record for a retry, keep it in the caller. Validators can transform input, so an error location cannot reliably identify which raw values are safe to reuse.
 
 **Continue with `Record` from the first example.**
 
 ```python
-result = Record.try_validate("7::Ada | unknown")
-assert not result.ok
-assert result.partial == {"id": "7"}
-print(result.errors[0].field)
+from pydantic import ValidationError
+
+try:
+    Record.model_validate("7::Ada | unknown")
+except ValidationError as exc:
+    print(exc.errors()[0]["loc"])
 ```
 
 **Output:**
 ```
-person.age
+('person', 'age')
 ```
-
-On success, use `result.unwrap()` to obtain the model. On failure, `result.partial` contains unaffected raw fields. An error in a nested object excludes the entire affected input.
 
 ## Update custom parsers and exception handling
 

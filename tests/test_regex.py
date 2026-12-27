@@ -37,6 +37,14 @@ def test_regex_does_not_discard_a_suffix() -> None:
     assert (first | Format("{id}:{name}")).parse("42:Alice") == {"id": "42", "name": "Alice"}
 
 
+def test_deeply_nested_regex_is_a_configuration_error() -> None:
+    depth = sys.getrecursionlimit()
+    pattern = "(" * depth + "(?P<name>x)" + ")" * depth
+    with pytest.raises(PatternSyntaxError) as caught:
+        Regex(pattern)
+    assert isinstance(caught.value.__cause__, RecursionError)
+
+
 def test_oversized_regex_is_a_configuration_error() -> None:
     limit = sys.get_int_max_str_digits()
     if not limit:

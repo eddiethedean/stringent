@@ -23,6 +23,7 @@ print(dict(sorted(parser.parse("Ada, 31").items())))
 Only `ParseMismatch` advances the chain. Once extraction succeeds, Pydantic validates the resulting dictionary once. A validation failure ends that attempt, even if a later parser could interpret the text differently.
 
 ```python
+from pydantic import ValidationError
 from stringent import Format, ParsableModel
 
 
@@ -31,8 +32,12 @@ class Event(ParsableModel):
     id: int
 
 
-result = Event.try_validate("event=7")
-assert result.errors[0].field == "id"
+try:
+    Event.model_validate("event=7")
+except ValidationError as exc:
+    assert exc.errors()[0]["loc"] == ("id",)
+else:
+    raise AssertionError("Expected the first parser to capture the entire string")
 
 
 class OrderedEvent(ParsableModel):

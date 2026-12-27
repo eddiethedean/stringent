@@ -7,19 +7,43 @@ from pydantic import (
     AliasChoices,
     AliasPath,
     BaseModel,
+    BeforeValidator,
     Field,
     TypeAdapter,
     ValidationError,
     field_validator,
 )
 
-from stringent import Format, Json, ParsableModel
+from stringent import Format, Json, ParsableModel, ParseConfigError
 from tests.sample_models import Item
 
 
 class Person(BaseModel):
     name: str
     age: int
+
+
+def test_scalar_targets_fail_at_schema_construction() -> None:
+    with pytest.raises(ParseConfigError, match="dictionary"):
+        TypeAdapter(Annotated[int, Format("value={value}")])
+    with pytest.raises(ParseConfigError, match="dictionary"):
+        TypeAdapter(Annotated[int | str | None, Json()])
+    with pytest.raises(ParseConfigError, match="dictionary"):
+
+        class Invalid(BaseModel):
+            value: Annotated[str, Format("value={value}")]
+
+
+def test_scalar_validator_can_consume_extracted_dictionary() -> None:
+    def unwrap(value: Any) -> Any:
+        return value["value"] if isinstance(value, dict) else value
+
+    parsed = Annotated[int, BeforeValidator(unwrap), Format("value={value}")]
+    adapter: TypeAdapter[int] = TypeAdapter(parsed)
+    assert adapter.validate_python("value=42") == 42
+    assert adapter.validate_python(7) == 7
+    assert {"type": "string"} in adapter.json_schema()["anyOf"]
+    assert adapter.json_schema(mode="serialization")["type"] == "integer"
 
 
 ParsedPerson = Annotated[Person, Json() | Format("{name} | {age}")]
@@ -82,7 +106,7 @@ def test_context_and_single_validation() -> None:
     context = {"scope": "private"}
     Container.model_validate({"items": ["id=3"]}, context=context)
     Checked.model_validate("id=4", context=context)
-    Checked.try_validate("id=5", context=context).unwrap()
+    TypeAdapter(Checked).validate_python("id=5", context=context)
     assert seen == [context] * 3
 
 
@@ -94,8 +118,9 @@ def test_model_parser_exposes_both_representations() -> None:
         expected = Item(id=7)
         assert Item.model_validate(text) == expected
         assert TypeAdapter(list[Item]).validate_python([text]) == [expected]
-        assert Item.try_validate(text).unwrap() == expected
-    assert not Item.try_validate("id=7", strict=True).ok
+    with pytest.raises(ValidationError) as caught:
+        Item.model_validate("id=7", strict=True)
+    assert caught.value.errors()[0]["type"] == "int_type"
     assert Item.model_validate(Format("id={id:d}").parse("id=7"), strict=True).id == 7
 
 
@@ -110,10 +135,11 @@ def test_validation_failure_cannot_select_another_parser() -> None:
     payload = '{"name":[]}'
     with pytest.raises(ValidationError):
         Name.model_validate(payload)
-    result = Record.try_validate({"person": payload})
-    assert result.errors[0].field == "person.name"
-    assert result.errors[0].type == "string_type"
-    assert result.value is None
+    with pytest.raises(ValidationError) as caught:
+        Record.model_validate({"person": payload})
+    error = caught.value.errors()[0]
+    assert error["loc"] == ("person", "name")
+    assert error["type"] == "string_type"
 
 
 def test_metadata_precedes_model_parser_without_implicit_fallback() -> None:

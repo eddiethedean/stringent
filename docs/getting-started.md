@@ -19,10 +19,10 @@ python -m pip install stringent
 | Parse one field on an existing model | `Annotated[Reading, Format(pattern)]` |
 | Validate a list without a wrapper model | `TypeAdapter(list[ParsedReading]).validate_python(rows)` |
 | Accept several formats | `Json() \| Format(pattern)` |
-| Collect errors and partial input | `Sensor.try_validate(data)` |
+| Inspect invalid fields | Catch `ValidationError` and call `exc.errors()` |
 | Validate a complete JSON document | Pydantic’s `model_validate_json` |
 
-The [fields and collections guide](basic-usage.md) defines `Reading` and `ParsedReading`. Only `ParsableModel` adds recovery methods. Attaching a parser to a field leaves the enclosing `BaseModel` API unchanged.
+The [fields and collections guide](basic-usage.md) defines `Reading` and `ParsedReading`. Attaching a parser to a field leaves the enclosing `BaseModel` API unchanged.
 
 ## Give a model its own parser
 
@@ -48,7 +48,7 @@ assert sensor == Sensor.model_validate({"station": "oak", "value": 3.5})
 oak 3.5
 ```
 
-Pydantic raises `ValidationError` if the text has no `=` or the value cannot become a float. See [error handling](error-handling.md) for recovery.
+Pydantic raises `ValidationError` if the text has no `=` or the value cannot become a float. See [error handling](error-handling.md) for the corresponding error codes.
 
 ## Extract a dictionary
 

@@ -1,13 +1,12 @@
 """Adapt parser input and failures to Pydantic validation and JSON schemas."""
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, GetCoreSchemaHandler, GetJsonSchemaHandler
+from pydantic import GetCoreSchemaHandler, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import PydanticCustomError, core_schema
 
-from stringent.errors import ParseConversionError, ParseMismatch
-from stringent.recovery import recovery_scope
+from stringent.errors import ParseConfigError, ParseConversionError, ParseMismatch
 
 if TYPE_CHECKING:
     from stringent.parser import Parser
@@ -25,11 +24,48 @@ def parse_input(parser: "Parser | None", value: Any) -> Any:
         raise PydanticCustomError("parse_conversion", "{message}", {"message": str(exc)}) from exc
 
 
+def _scalar_only(schema: core_schema.CoreSchema) -> bool:
+    """Reject known scalar inputs, leaving dictionary-aware validators in control."""
+    if (
+        schema["type"] == "nullable"
+        or schema["type"] == "default"
+        or schema["type"] == "function-after"
+    ):
+        return _scalar_only(schema["schema"])
+    if schema["type"] == "union":
+        return all(
+            _scalar_only(choice[0] if isinstance(choice, tuple) else choice)
+            for choice in schema["choices"]
+        )
+    return schema["type"] in {
+        "bool",
+        "int",
+        "float",
+        "decimal",
+        "complex",
+        "str",
+        "bytes",
+        "date",
+        "time",
+        "datetime",
+        "timedelta",
+        "uuid",
+        "url",
+        "multi-host-url",
+        "none",
+    }
+
+
 def parser_schema(
     parser: "Parser", source_type: Any, handler: GetCoreSchemaHandler
 ) -> core_schema.CoreSchema:
+    schema = handler(source_type)
+    if _scalar_only(schema):
+        raise ParseConfigError(
+            f"A parser returns a dictionary. Use a model or mapping instead of {source_type!r}"
+        )
     return core_schema.no_info_before_validator_function(
-        lambda value: parse_input(parser, value), handler(source_type)
+        lambda value: parse_input(parser, value), schema
     )
 
 
@@ -37,20 +73,3 @@ def input_schema(schema: JsonSchemaValue, handler: GetJsonSchemaHandler) -> Json
     if handler.mode == "serialization" or {"type": "string"} in schema.get("anyOf", []):
         return schema
     return {"anyOf": [schema, {"type": "string"}]}
-
-
-def model_schema(
-    model: type[BaseModel], source: Any, handler: GetCoreSchemaHandler
-) -> core_schema.CoreSchema:
-    """Scope recovery outside all user validators, including wrap-validator retries."""
-
-    def scoped(data: Any, validate: core_schema.ValidatorFunctionWrapHandler) -> Any:
-        return recovery_scope(model, data, validate)
-
-    # Pydantic uses the callable name as the branch label in union errors.
-    scoped.__name__ = model.__name__
-    schema: dict[str, Any] = dict(handler(source))
-    ref = schema.pop("ref", None)
-    return core_schema.no_info_wrap_validator_function(
-        scoped, cast(core_schema.CoreSchema, schema), ref=ref
-    )

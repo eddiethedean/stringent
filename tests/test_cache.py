@@ -5,8 +5,9 @@ from unittest.mock import patch
 
 import formatparse
 import pytest
+from pydantic import ValidationError
 
-from stringent import Format, ParsableModel, ParseResult
+from stringent import Format, ParsableModel
 from stringent._cache import compile_format, compile_variation
 from stringent._optional import _plan
 
@@ -21,7 +22,7 @@ def cold_caches() -> Iterator[None]:
         cache.cache_clear()
 
 
-def test_model_pattern_reuse_across_parse_and_recovery() -> None:
+def test_model_pattern_reuse_after_validation_failure() -> None:
     class Entry(ParsableModel):
         parser = Format("row={number}")
         number: int
@@ -29,8 +30,9 @@ def test_model_pattern_reuse_across_parse_and_recovery() -> None:
     with patch.object(formatparse, "compile", wraps=formatparse.compile) as compile_pattern:
         assert Entry.model_validate("row=1").model_dump() == {"number": 1}
         assert Entry.model_validate("row=2").model_dump() == {"number": 2}
-        assert isinstance(Entry.try_validate("row=bad"), ParseResult)
-        assert Entry.try_validate("row=3").unwrap() == Entry(number=3)
+        with pytest.raises(ValidationError):
+            Entry.model_validate("row=bad")
+        assert Entry.model_validate("row=3") == Entry(number=3)
         assert compile_pattern.call_count == 0
 
 

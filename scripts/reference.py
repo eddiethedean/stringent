@@ -14,7 +14,7 @@ TARGET = Path("docs/signatures.md")
 
 
 def signature(obj: Callable[..., object]) -> str:
-    """Show public input types, excluding serialization metadata and module paths."""
+    """Show public input types, excluding module paths."""
     sig = inspect.signature(obj)
     if isinstance(obj, type) and is_dataclass(obj):
         hints = get_type_hints(obj.__init__)
@@ -34,15 +34,13 @@ def render() -> str:
         lines.extend([f"## `{name}`", "", (inspect.getdoc(obj) or "").split("\n")[0], ""])
         if isinstance(obj, type) and is_dataclass(obj):
             lines.extend([f"`{name}{signature(obj)}`", ""])
-        if obj is stringent.ParseResult:
-            lines.extend(["### `ok: bool`", "", inspect.getdoc(obj.ok) or "", ""])
         if (
             isinstance(obj, type)
             and issubclass(obj, stringent.Parser)
             and obj is not stringent.Parser
         ):
             lines.extend(["Inherits [`Parser.parse()`](#parser).", ""])
-        for method in ("parse", "_parse", "try_validate", "unwrap"):
+        for method in ("parse", "_parse"):
             if method == "_parse" and obj is not stringent.Parser:
                 continue
             if method in vars(obj):

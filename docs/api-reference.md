@@ -24,30 +24,23 @@ Subclass `Parser` and implement `_parse(self, value: str)` to support compositio
 
 ## Pydantic integration
 
-`Annotated[T, pattern]` extracts strings before validating `T`. Structured inputs pass through. Validation schemas include a string alternative. Serialization schemas describe `T`.
+`Annotated[T, pattern]` extracts strings into dictionaries before validating `T`. Use a target that accepts a dictionary, such as a Pydantic model or `dict[str, int]`. Structured inputs pass through. Validation schemas include a string alternative. Serialization schemas describe `T`.
+
+Stringent raises `ParseConfigError` when building a schema for a known scalar target such as `Annotated[int, Format("value={value}")]`. To parse a single number, put `Format("value={value}")` on a model with a `value: int` field. If a custom validator already accepts a dictionary, place its `BeforeValidator` metadata to the left of the parser so it receives the extracted fields.
 
 `ParsableModel.parser` is an inherited `ClassVar[Parser | None]`. Set it to enable whole-model extraction. Existing Pydantic methods including `model_validate` and `model_validate_json` remain available.
 
-| Method | Result | Behavior |
-| --- | --- | --- |
-| `model_validate(data)` | `Self` | Validate text or structured input with Pydantic. |
-| `try_validate(data)` | `ParseResult[Self]` | Collect failures and unaffected raw fields. |
-
-Both accept keyword-only `strict` and `context`. Set the model’s `parser` once to define all accepted text formats. Without a parser, inputs go directly to Pydantic.
-
-## Recovery
-
-`ParseResult[T]` provides `ok`, `value`, `partial`, `errors` and `unwrap()`. Use `result.ok` to test success. Implicit truth testing raises `TypeError`. Each `ParseError` exposes `field`, `error`, `type` and `input`. See [error handling](error-handling.md) for examples and raw input semantics.
+Use `model_validate(data)` for strings or structured input and `model_validate_json(data)` for complete JSON documents. Both methods accept `strict` and `context`. A successful call returns the validated model. Catch Pydantic’s `ValidationError` to [inspect invalid inputs](error-handling.md).
 
 ## Exceptions
 
 | Exception | Meaning |
 | --- | --- |
-| `StringentError` | Base for Stringent exceptions. Also raised by a failed `unwrap()`. |
+| `StringentError` | Base for Stringent exceptions. |
 | `PatternSyntaxError` | A `ParseConfigError` raised for invalid formats or regexes, including regexes without named captures. |
 | `ParseMismatch` | No extraction matched. This is the only fallback signal. |
 | `ParseConversionError` | A parser matched but conversion failed. The chain stops. |
 | `ParseConfigError` | Invalid parser configuration or output. |
 | `ParseLimitError` | JSON nesting exceeded the decoder limit or optional matching exhausted 256 fallback layouts or 32,768 steps. |
 
-`ParseConversionError` and `ParseMismatch` also inherit from `ValueError`. Catch `ParseConfigError` to handle configuration failures, including `PatternSyntaxError`. Pydantic raises its own `ValidationError` when extracted fields fail validation. `try_validate` collects validation errors, conversion failures, mismatches and resource limits. Configuration errors still raise.
+`ParseConversionError` and `ParseMismatch` also inherit from `ValueError`. Catch `ParseConfigError` to handle configuration failures, including `PatternSyntaxError`. During validation, mismatches and conversion failures become Pydantic `ValidationError` entries with codes `parse_mismatch` and `parse_conversion`. Configuration and resource limit exceptions propagate directly.

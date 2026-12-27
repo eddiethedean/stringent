@@ -12,10 +12,8 @@ def test_union_locations_are_stable() -> None:
     with pytest.raises(ValidationError) as caught:
         Owner.model_validate(data)
     paths = [e["loc"] for e in caught.value.errors()]
-    assert paths == [("pet", "function-wrap[Cat()]", "age"), ("pet", "function-wrap[Dog()]")]
-    assert [e.field for e in Owner.try_validate(data).errors] == [
-        ".".join(map(str, p)) for p in paths
-    ]
+    assert paths == [("pet", "Cat", "age"), ("pet", "Dog")]
+    assert [e["type"] for e in caught.value.errors()] == ["int_parsing", "parse_mismatch"]
 
 
 class Profile(ParsableModel):
@@ -64,7 +62,6 @@ def test_limit_on_metadata_wrapping_a_union() -> None:
 
     with pytest.raises(ParseLimitError):
         Row.model_validate({"data": "text"})
-    assert Row.try_validate({"data": "text"}).errors[0].type == "parse_limit"
 
 
 class Blocked(ParsableModel):
@@ -96,6 +93,3 @@ def test_limit_in_union_branch_aborts_fallback(branch: str, strict: bool) -> Non
     data[branch] = "text"
     with pytest.raises(ParseLimitError, match="exhausted"):
         Branches.model_validate(data, strict=strict)
-    result = Branches.try_validate(data, strict=strict)
-    assert result.partial == {}
-    assert [(e.type, e.input) for e in result.errors] == [("parse_limit", data)]

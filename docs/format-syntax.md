@@ -50,6 +50,8 @@ Stringent delegates specifiers to [formatparse](https://github.com/eddiethedean/
 
 Write `{name?}` to omit a missing or blank field. Give the model a default such as `unit: str | None = None` if validation should accept the omitted key.
 
+Use the same optionality every time you repeat a name. For example, `Format("{code}|{code?}")` raises `PatternSyntaxError` because `code` cannot be both required and optional. A required text capture keeps an empty string.
+
 ```python
 from stringent import Format
 
@@ -60,6 +62,8 @@ assert address.parse("Main St, , London") == {"street": "Main St", "city": "Lond
 ```
 
 Each shorter layout uses its own separators. For example, `Format("{name} | {title?} / {city?}").parse("Ada | ")` returns `{"name": "Ada"}` because the city is absent and the title is blank.
+
+When the only placeholder is optional, the remaining literal still has to match. For example, `Format("{title?} Smith")` accepts both `"Dr Smith"` and `"Smith"`, and rejects `"Jones"`.
 
 **Watch for silent fallback.** A missing space can change which fields you receive. If the separator fails to match, the shorter layout can consume the entire record. A model with a default age could accept that record without reporting an error.
 

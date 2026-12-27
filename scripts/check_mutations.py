@@ -62,16 +62,16 @@ MUTATIONS = (
         "tests/test_json.py::test_json_object_round_trip",
     ),
     Mutation(
-        "recovery",
-        '_matches_input(_lookup(capture.current.data, loc[:1]), loc[1:], error["input"])',
-        '_lookup(capture.current.data, loc) is error["input"]',
-        "tests/test_alias_recovery.py::test_missing_child_in_typed_extra",
+        "_pydantic",
+        '"parse_mismatch"',
+        '"parse_conversion"',
+        "tests/test_unions.py::test_union_locations_are_stable",
     ),
     Mutation(
-        "recovery",
-        "capture.current.aliases.get(name,",
-        "_snapshot(capture.paths, current).aliases.get(name,",
-        "tests/test_alias_recovery.py::test_wrap_restores_nested_alias_choice",
+        "_pydantic",
+        '"parse_conversion"',
+        '"parse_mismatch"',
+        "tests/test_chaining.py::test_backend_conversion_errors_stop_fallback",
     ),
 )
 

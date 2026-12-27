@@ -40,10 +40,14 @@ assert Envelope.model_validate({"user": user.model_dump()}).user == user
 **Continue with `User` from the first example.**
 
 ```python
-result = User.try_validate('{"name":"Alice","age":[]}')
-assert not result.ok
-assert result.partial == {"name": "Alice"}
-assert result.errors[0].field == "age"
+from pydantic import ValidationError
+
+try:
+    User.model_validate('{"name":"Alice","age":[]}')
+except ValidationError as exc:
+    assert exc.errors()[0]["loc"] == ("age",)
+else:
+    raise AssertionError("Expected an invalid age")
 ```
 
 Once an object has been decoded, a field validation error ends processing for that chain. Put `Json()` before generic format patterns to preserve JSON value types.

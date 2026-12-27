@@ -6,12 +6,12 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 
-from stringent.errors import ParseLimitError
+from stringent.errors import ParseLimitError, PatternSyntaxError
 
 # Skip escaped braces and retain the full field syntax, including format specs.
 _TOKEN = re.compile(r"\{\{|\}\}|(\{[^{}]*\})")
 _OPTIONAL = re.compile(r"\{(\w+)\?\}")
-_Layout = tuple[tuple[str, str], ...]
+_Layout = tuple[tuple[str, str, bool], ...]
 
 
 def split_pattern(pattern: str) -> tuple[str, set[str]]:
@@ -19,15 +19,21 @@ def split_pattern(pattern: str) -> tuple[str, set[str]]:
     if "?}" not in pattern:
         return pattern, set()
     names: set[str] = set()
+    required: set[str] = set()
 
     def normalize(token: re.Match[str]) -> str:
         match = _OPTIONAL.fullmatch(token[0])
         if not match:
+            if token[1]:  # Ignore escaped braces.
+                required.add(token[0][1:-1].partition(":")[0].removesuffix("?"))
             return token[0]
         names.add(match[1])
         return "{" + match[1] + "}"
 
-    return _TOKEN.sub(normalize, pattern), names
+    normalized = _TOKEN.sub(normalize, pattern)
+    if conflicts := names & required:
+        raise PatternSyntaxError(f"Field {min(conflicts)!r} cannot be both required and optional")
+    return normalized, names
 
 
 def strip_input(pattern: str, value: str) -> str:
@@ -142,7 +148,9 @@ def variations(pattern: str, value: str) -> Iterator[str]:
                 attempts += 1
                 if attempts > 256:
                     raise ParseLimitError("Optional pattern exceeded 256 fallback layouts")
-                yield candidate + suffix
+                # With every capture omitted, padding around the remaining literal
+                # is outer whitespace, just like the padding stripped from the input.
+                yield candidate + suffix if layout else (prefix + suffix).strip()
                 continue
 
             separator, literal, token, kind, can_skip = tokens[index]
@@ -161,6 +169,7 @@ def variations(pattern: str, value: str) -> Iterator[str]:
                         skip,
                         start + len(literal),
                         candidate + separator + token,
-                        (*layout, (separator, kind)),
+                        # Optional edge captures can restore separator padding.
+                        (*layout, (separator, kind, can_skip)),
                     )
                 )

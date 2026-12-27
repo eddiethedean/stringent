@@ -125,9 +125,9 @@ def test_nested_and_root_text_validation(name: str, age: int, city: str, email: 
     fields = {"name": name.strip(), "age": age, "city": city.strip()}
     profile = Profile.model_validate(text)
     assert profile.model_dump() == fields
-    assert Profile.try_validate(text).unwrap() == profile
+    assert Profile.model_validate(fields) == profile
     data = {"id": 1, "info": text, "email": email}
     assert Envelope.model_validate(data).model_dump() == {**data, "info": fields}
-    failed = Profile.try_validate(f"{name}|bad|{city}")
-    assert failed.partial == {"name": name.strip(), "city": city.strip()}
-    assert [e.field for e in failed.errors] == ["age"]
+    with pytest.raises(ValidationError) as caught:
+        Profile.model_validate(f"{name}|bad|{city}")
+    assert [(e["loc"], e["type"]) for e in caught.value.errors()] == [(("age",), "int_parsing")]

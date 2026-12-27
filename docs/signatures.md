@@ -22,10 +22,6 @@ Inherits [`Parser.parse()`](#parser).
 
 Set parser on a subclass to accept strings wherever Pydantic validates this model.
 
-### `try_validate(data: Any, *, strict: bool | None = None, context: Any = None) -> ParseResult[Self]`
-
-Run model_validate and collect errors with unaffected raw fields.
-
 ## `ParseConfigError`
 
 A parser configuration or return value violates the parser contract.
@@ -34,12 +30,6 @@ A parser configuration or return value violates the parser contract.
 
 A parser matched input but could not convert its value.
 
-## `ParseError`
-
-A diagnostic with a dotted field path. An empty path denotes the whole input.
-
-`ParseError(field: str, error: str, type: str, input: object) -> None`
-
 ## `ParseLimitError`
 
 A parser exceeded its resource limit. Stop all fallback.
@@ -47,20 +37,6 @@ A parser exceeded its resource limit. Stop all fallback.
 ## `ParseMismatch`
 
 The input did not match. A chain can try its next parser.
-
-## `ParseResult`
-
-A validated value on success or diagnostics and unaffected raw fields on failure.
-
-`ParseResult(value: Optional[T], partial: Mapping[str, Any], errors: tuple[ParseError, ...]) -> None`
-
-### `ok: bool`
-
-Whether validation succeeded.
-
-### `unwrap(self) -> T`
-
-Return the validated value or raise StringentError with the first diagnostic.
 
 ## `Parser`
 

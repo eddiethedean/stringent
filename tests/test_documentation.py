@@ -48,7 +48,7 @@ def test_readme_examples_and_typing() -> None:
 )
 def test_validator_comparison(path: str, heading: str) -> None:
     section = (ROOT / path).read_text().split(f"## {heading}\n", 1)[1].split("\n## ", 1)[0]
-    for term in ("Annotated", "BeforeValidator", "ParseMismatch", "ParsableModel", "try_validate"):
+    for term in ("Annotated", "BeforeValidator", "ParseMismatch", "ValidationError"):
         assert term in section
     assert "schema" in section.lower()
 
@@ -105,6 +105,7 @@ def test_readme_published_links() -> None:
         DOCS + "chaining/",
         DOCS + "error-handling/#failure-matrix",
         REPO + "CHANGELOG.md",
+        REPO + "ROADMAP.md",
         REPO + "CONTRIBUTING.md",
         REPO + "LICENSE",
         REPO + "stringent/py.typed",
@@ -190,8 +191,8 @@ def test_public_signatures_use_constructor_inputs() -> None:
     reference = render()
     assert "Format(pattern: str)" in reference
     assert "## `Parser`" in reference
-    assert "partial: Mapping[str, Any]" in reference
-    assert "ParseResult[Self]" in reference
+    assert "Format(pattern: str)" in reference
+    assert "Regex(pattern: str)" in reference
     assert reference.count("### `_parse(self, value: str)") == 1
     assert reference.count("### `parse(self, value: str)") == 1
     for internal in ("~T", "stringent.", "PlainSerializer"):
@@ -284,7 +285,7 @@ def test_release_installation_and_interface_guidance() -> None:
             Format("{id}" + "".join(f":{i}={{x{i}?}}" for i in range(14)) + "|{last}!"),
             "A" + "".join(f":{i}=a" for i in range(14)) + "|Z",
             ParseLimitError,
-            "parse_limit",
+            "ParseLimitError",
         ),
     ],
 )
@@ -302,12 +303,14 @@ def test_documented_failure_matrix(
     else:
         with pytest.raises(exception):
             parser.parse(text)
-    with pytest.raises(ParseLimitError if exception is ParseLimitError else ValidationError):
-        Record.model_validate(text)
-    result = Record.try_validate(text)
-    assert not result.ok
-    assert result.errors[0].type == code
-    matrix = (ROOT / "docs/error-handling.md").read_text().split("## Raising methods")[0]
+    if exception is ParseLimitError:
+        with pytest.raises(ParseLimitError):
+            Record.model_validate(text)
+    else:
+        with pytest.raises(ValidationError) as caught:
+            Record.model_validate(text)
+        assert caught.value.errors()[0]["type"] == code
+    matrix = (ROOT / "docs/error-handling.md").read_text().split("## Validation errors")[0]
     assert any(code in line and exception.__name__ in line for line in matrix.splitlines())
 
 
@@ -331,6 +334,11 @@ def test_docs_teach_only_current_api(page: Path) -> None:
     text = page.read_text()
     for retired in (
         "try_parse",
+        "try_validate",
+        "ParseResult",
+        "ParseError",
+        ".partial",
+        ".unwrap()",
         "parse_with_recovery",
         "model_validate_with_recovery",
         "ParsePattern",
@@ -359,6 +367,6 @@ def test_fastapi_union_error_locations() -> None:
     response = TestClient(app).post("/owners", json={"pet": "cat=bad"})
     assert response.status_code == 422
     assert [error["loc"] for error in response.json()["detail"]] == [
-        ["body", "pet", "function-wrap[Cat()]", "age"],
-        ["body", "pet", "function-wrap[Dog()]"],
+        ["body", "pet", "Cat", "age"],
+        ["body", "pet", "Dog"],
     ]

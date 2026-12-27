@@ -18,7 +18,7 @@ class Regex(Parser):
     def __post_init__(self) -> None:
         try:
             compiled = re.compile(self.pattern)
-        except (re.error, OverflowError, ValueError) as exc:
+        except (re.error, OverflowError, ValueError, RecursionError) as exc:
             raise PatternSyntaxError(f"Invalid regex pattern: {exc}") from exc
         if not compiled.groupindex:
             raise PatternSyntaxError("Regex pattern must contain named groups")

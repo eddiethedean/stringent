@@ -2,25 +2,24 @@
 
 ## Failure matrix
 
-For a configured `ParsableModel`, the method determines how a top-level failure reaches your code.
+Direct calls to `parser.parse(text)` extract a dictionary. When Pydantic calls a parser during validation, it attaches mismatches and conversion failures to the affected input.
 
-| Failure | `parser.parse` | `Model.model_validate` | `Model.try_validate` error type |
-| --- | --- | --- | --- |
-| Unrecognized text | `ParseMismatch` | `ValidationError` | `parse_mismatch` |
-| Invalid field | Returns raw fields | `ValidationError` | Pydantic code such as `int_parsing` |
-| Failed conversion | `ParseConversionError` | `ValidationError` | `parse_conversion` |
-| Resource limit | `ParseLimitError` | `ParseLimitError` | `parse_limit` |
-| Invalid parser configuration | `ParseConfigError` | `ParseConfigError` | Raises `ParseConfigError` |
+| Failure | Direct extraction | Pydantic validation |
+| --- | --- | --- |
+| Unrecognized text | `ParseMismatch` | `ValidationError` with `parse_mismatch` |
+| Invalid field | Returns raw fields | `ValidationError` with a field code such as `int_parsing` |
+| Failed conversion | `ParseConversionError` | `ValidationError` with `parse_conversion` |
+| Resource limit | `ParseLimitError` | `ParseLimitError` |
+| Invalid parser configuration | `ParseConfigError` | `ParseConfigError` |
 
-Import `ValidationError` from `pydantic` and the parser exceptions from `stringent`. Nested mismatches and conversion failures appear inside `ValidationError` with their field paths.
+Only `ParseMismatch` advances a [parser chain](chaining.md). Invalid patterns usually raise `PatternSyntaxError`, a subclass of `ParseConfigError`, when the parser is constructed.
 
-Invalid patterns raise `PatternSyntaxError`, a subclass of `ParseConfigError`. This usually happens when you construct the parser. A configuration error raised during extraction also stops chains and Pydantic unions.
+## Validation errors
 
-## Raising methods
-
-Use `model_validate` for text and structured input. Both raising and recovery methods pass the original input through the same model validators.
+Catch `ValidationError` from Pydantic. Each entry in `exc.errors()` has a location tuple (`loc`), a machine-readable code (`type`) and a message (`msg`). An empty location refers to the whole input. Nested locations include field names and collection indices.
 
 ```python
+from pydantic import ValidationError
 from stringent import Format, Json, ParsableModel
 
 
@@ -30,87 +29,62 @@ class Record(ParsableModel):
     age: int
 
 
-assert Record.model_validate("Alice | 30").age == 30
-```
-
-**Continue with `Record` from Raising methods to see a mismatch.**
-
-```python
-# example: raises ValidationError
-Record.model_validate("unknown")
-```
-
-**Continue with `Record` to see a field validation failure.**
-
-```python
-# example: raises ValidationError
-Record.model_validate("Alice | invalid")
-```
-
-Inside Pydantic validation a mismatch becomes a `ValidationError` entry with type `parse_mismatch` at the relevant field. Calling `Format("{name} | {age}").parse("unknown")` directly raises `ParseMismatch`.
-
-## Typed recovery
-
-`try_validate` returns `ParseResult[Record]` on both success and failure. Use `if result.ok:` to check success. Testing the result object itself raises `TypeError`.
-
-**Continue with `Record` from Raising methods.**
-
-```python
-result = Record.try_validate("Alice | invalid")
-if result.ok:
-    print(result.unwrap().name)
-else:
-    print(result.partial)
-    for issue in result.errors:
-        print(issue.field, issue.type)
+for text in ("unmatched", "Alice | invalid", "Bob | 30"):
+    try:
+        record = Record.model_validate(text)
+    except ValidationError as exc:
+        for issue in exc.errors():
+            print(issue["loc"], issue["type"])
+    else:
+        print(record.name, record.age)
 ```
 
 **Output:**
 ```
-{'name': 'Alice'}
-age int_parsing
+() parse_mismatch
+('age',) int_parsing
+Bob 30
 ```
 
-**Continue with `result` from the preceding example.**
+The first string fails extraction. The second yields a dictionary, but Pydantic cannot convert the age to an integer. The third produces a validated model. For batches, keep the original row in the caller if you need to inspect or retry it.
+
+## Conversion failures
+
+A typed capture can match a date that does not exist. Conversion then fails before Pydantic validates the fields, and the next parser never runs.
 
 ```python
-assert Record.try_validate('{"name":"Alice","age":"invalid"}') == result
-assert Record.try_validate({"name": "Alice", "age": "invalid"}) == result
-assert Record.try_validate({"name": "Alice", "age": 30}).unwrap().age == 30
-```
-
-- `value` holds the validated model on success and `None` on failure.
-- `partial` keeps unaffected top-level fields in a read-only mapping. Stringent snapshots mappings before user validators run. For text, it snapshots the dictionary returned by the parser. Nested objects are shared. Nested failures exclude the entire affected input. A model-wide error clears partial data. Treat partial values as unvalidated.
-- `errors` is a tuple of `ParseError` instances. Each carries a dotted `field` path, an `error` message, a `type` code and the associated `input`. An empty path identifies the whole input.
-- `unwrap()` returns the model on success and raises `StringentError` on failure.
-
-Recovery follows validation aliases back to the original input. If several fields share a parent such as `payload`, a missing or invalid child excludes all of `payload`. Changing Pydantic’s `loc_by_alias` controls how field paths are displayed. With `extra="allow"` and `loc_by_alias=False`, a typed extra may share a diagnostic path with an aliased field. If both contain the same failing object and the error cannot distinguish them, recovery excludes both inputs.
-
-A successful result requires a non-null value, empty partial data and no errors. A failed result requires at least one error and a null value. These rules also apply when Pydantic deserializes a result.
-
-A matched format can still fail conversion, for example when a calendar date is invalid. This stops fallback and produces a `parse_conversion` diagnostic in recovery mode.
-
-```python
+from datetime import datetime
+from pydantic import ValidationError
 from stringent import Format, ParsableModel
 
 
 class Event(ParsableModel):
-    parser = Format("{date:ti}")
-    date: object
+    parser = Format("{date:ti}") | Format("{date}")
+    date: datetime
 
 
-assert Event.try_validate("2024-02-31").errors[0].type == "parse_conversion"
+try:
+    Event.model_validate("2024-02-31")
+except ValidationError as exc:
+    assert exc.errors()[0]["type"] == "parse_conversion"
+else:
+    raise AssertionError("Expected an invalid calendar date")
 ```
 
 ## Strict mode and limits
 
-`strict` controls Pydantic type coercion in both APIs. It never switches between a model and a recovery result.
+With `strict=True`, Pydantic requires an integer for `age`. A plain format capture gives it a string. A JSON number or a typed `{age:d}` capture supplies an integer.
 
-**Continue with `Record` from Raising methods.**
+**Continue with `Record` and `ValidationError` from Validation errors.**
 
 ```python
-assert not Record.try_validate("Alice | 30", strict=True).ok
-assert Record.try_validate('{"name":"Alice","age":30}', strict=True).ok
+assert Record.model_validate('{"name":"Alice","age":30}', strict=True).age == 30
+try:
+    Record.model_validate("Alice | 30", strict=True)
+except ValidationError as exc:
+    assert exc.errors()[0]["type"] == "int_type"
+else:
+    raise AssertionError("Expected strict validation to reject a string age")
 ```
 
-`ParseLimitError` aborts extraction. Recovery returns a `parse_limit` diagnostic. Invalid parser definitions are programming errors and still raise. See the [exception reference](api-reference.md#exceptions).
+`ParseLimitError` aborts extraction, including inside a union. Catch it separately if your application can handle excessive JSON nesting or an ambiguous optional layout. Configuration errors also propagate directly. See the [exception reference](api-reference.md#exceptions).

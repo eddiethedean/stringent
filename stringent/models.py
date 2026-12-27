@@ -1,16 +1,14 @@
 """Whole-model string extraction for Pydantic."""
 
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar
 
-from pydantic import BaseModel, GetCoreSchemaHandler, GetJsonSchemaHandler, model_validator
+from pydantic import BaseModel, GetJsonSchemaHandler, model_validator
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import core_schema
 
-from stringent._pydantic import input_schema, model_schema, parse_input
+from stringent._pydantic import input_schema, parse_input
 from stringent.errors import ParseConfigError
 from stringent.parser import Parser
-from stringent.recovery import record_input, validate_with_recovery
-from stringent.results import ParseResult
 
 
 class ParsableModel(BaseModel):
@@ -31,12 +29,6 @@ class ParsableModel(BaseModel):
                 )
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source: Any, handler: GetCoreSchemaHandler
-    ) -> core_schema.CoreSchema:
-        return model_schema(cls, source, handler)
-
-    @classmethod
     def __get_pydantic_json_schema__(
         cls, schema: core_schema.CoreSchema, handler: GetJsonSchemaHandler
     ) -> JsonSchemaValue:
@@ -46,16 +38,4 @@ class ParsableModel(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _extract(cls, data: Any) -> Any:
-        try:
-            data = parse_input(cls.parser, data)
-        finally:
-            # A failed retry must replace the previous attempt's captured fields.
-            record_input(data)
-        return data
-
-    @classmethod
-    def try_validate(
-        cls, data: Any, *, strict: bool | None = None, context: Any = None
-    ) -> ParseResult[Self]:
-        """Run model_validate and collect errors with unaffected raw fields."""
-        return validate_with_recovery(cls, data, strict=strict, context=context)
+        return parse_input(cls.parser, data)

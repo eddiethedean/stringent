@@ -7,7 +7,7 @@
 - Use Pydantic validators for domain rules. Pass request-specific information through `context`.
 
 ```python
-from pydantic import ValidationInfo, field_validator
+from pydantic import ValidationError, ValidationInfo, field_validator
 from stringent import Format, ParsableModel
 
 
@@ -24,7 +24,12 @@ class Reading(ParsableModel):
 
 
 assert Reading.model_validate("4", strict=True, context={"limit": 5}).count == 4
-assert not Reading.try_validate("6", context={"limit": 5}).ok
+try:
+    Reading.model_validate("6", context={"limit": 5})
+except ValidationError as exc:
+    assert exc.errors()[0]["loc"] == ("count",)
+else:
+    raise AssertionError("Expected the request limit to apply")
 ```
 
 ## Next steps

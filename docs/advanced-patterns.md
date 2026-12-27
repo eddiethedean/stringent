@@ -29,7 +29,7 @@ assert adapter.validate_python("@ada") == adapter.validate_python("user=ada")
 
 Call `parse()` for direct extraction. This final method rejects non-string inputs with `TypeError` and checks that the hook returned a dictionary. Defining a subclass that overrides `parse()` raises `ParseConfigError`. Use the same parser in chains, model configuration and `Annotated` metadata. During Pydantic validation, structured inputs bypass extraction.
 
-To integrate an external library, call it inside `_parse()`. Translate a recognized but unconvertible input to `ParseConversionError` and a broken parser definition to `ParseConfigError`. Configuration errors propagate through validation, recovery and unions. See [error handling](error-handling.md).
+To integrate an external library, call it inside `_parse()`. Translate a recognized but unconvertible input to `ParseConversionError` and a broken parser definition to `ParseConfigError`. Configuration errors propagate through validation, including unions. See [error handling](error-handling.md).
 
 ## Inheritance
 

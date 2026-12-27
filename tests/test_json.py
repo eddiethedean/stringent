@@ -151,9 +151,9 @@ def test_json_constants_are_mismatches(constant: str) -> None:
     with pytest.raises(ParseMismatch):
         Json().parse(text)
     assert (Json() | Format("{raw}")).parse(text) == {"raw": text}
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as caught:
         Record.model_validate(text)
-    assert Record.try_validate(text).errors[0].type == "parse_mismatch"
+    assert caught.value.errors()[0]["type"] == "parse_mismatch"
     assert Json().parse('{"n":"' + constant + '"}') == {"n": constant}
 
 
@@ -195,9 +195,6 @@ def assert_mismatch(text: str) -> None:
         with pytest.raises(ValidationError) as exc:
             validate(text)
         assert exc.value.errors()[0]["type"] == "parse_mismatch"
-    result = JsonUser.try_validate(text)
-    assert result.partial == {}
-    assert [e.type for e in result.errors] == ["parse_mismatch"]
 
 
 @given(scalar | st.lists(json_value, max_size=5))

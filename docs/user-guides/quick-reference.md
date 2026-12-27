@@ -26,8 +26,7 @@ class Range(ParsableModel):
 
 
 assert Range.model_validate("1:3").end == 3
-assert Range.try_validate("1:bad").partial == {"start": "1"}
-assert Range.try_validate({"start": 1, "end": 3}).unwrap().start == 1
+assert Range.model_validate({"start": 1, "end": 3}).start == 1
 ```
 
 See the [API reference](../api-reference.md) for exception types and all available options.

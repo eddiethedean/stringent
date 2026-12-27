@@ -1,10 +1,12 @@
 """Consumer checks run under pytest, mypy, Pyright and against the wheel."""
 
+from importlib.util import find_spec
 from typing import Annotated, Any, assert_type
 
 from pydantic import BaseModel, TypeAdapter
 
-from stringent import Format, Json, ParsableModel, ParseError, Parser, ParseResult, Regex
+import stringent
+from stringent import Format, Json, ParsableModel, Parser, Regex
 
 
 class Entry(ParsableModel):
@@ -28,23 +30,21 @@ def test_validation_preserves_subclass() -> None:
     for entry in (
         assert_type(ChildEntry.model_validate("7"), ChildEntry),
         assert_type(ChildEntry.model_validate('{"number": 7}'), ChildEntry),
-        assert_type(ChildEntry.try_validate("7").unwrap(), ChildEntry),
-        assert_type(ChildEntry.try_validate({"number": 7}).unwrap(), ChildEntry),
+        assert_type(ChildEntry.model_validate_json('{"number":7}'), ChildEntry),
+        assert_type(ChildEntry.model_validate({"number": 7}), ChildEntry),
     ):
         assert type(entry) is ChildEntry
         assert entry.number == 7
 
 
-def test_recovery_types() -> None:
-    result = assert_type(Entry.try_validate("bad"), ParseResult[Entry])
-    assert not result.ok
-    assert assert_type(result.value, Entry | None) is None
-    detail = assert_type(result.errors[0], ParseError)
-    assert assert_type(detail.field, str) == "number"
-    assert assert_type(detail.input, object) == "bad"
-    success = assert_type(ChildEntry.try_validate("7"), ParseResult[ChildEntry])
-    if success.ok:
-        assert assert_type(success.unwrap(), ChildEntry).number == 7
+def test_no_recovery_api_in_distribution() -> None:
+    assert not hasattr(ParsableModel, "try_validate")
+    assert not hasattr(ChildEntry, "try_validate")
+    for name in ("ParseError", "ParseResult"):
+        assert name not in stringent.__all__
+        assert not hasattr(stringent, name)
+    for module in ("stringent.results", "stringent.recovery"):
+        assert find_spec(module) is None
 
 
 def test_annotated_and_parser_composition() -> None:

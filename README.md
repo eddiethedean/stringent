@@ -10,7 +10,7 @@
 
 **String parsing for Pydantic.**
 
-Turn strings into validated Pydantic models using format patterns, regular expressions, and JSON. Compose parsers, handle optional fields, and recover partial results.
+Turn strings into validated Pydantic models using format patterns, regular expressions, and JSON. Compose parsers, handle optional fields, and get Pydantic errors at the field that failed.
 
 `"Alice | 30 | London"` → `Person(name='Alice', age=30, city='London')`
 
@@ -56,7 +56,7 @@ Person(name='Alice', age=30, city='London')
 | Parse one field on an existing model | `Annotated[Member, Format(pattern)]` |
 | Validate a list without a wrapper model | `TypeAdapter(list[ParsedMember]).validate_python(rows)` |
 | Accept several formats | `Json() \| Format(pattern)` |
-| Collect errors and partial input | `Person.try_validate(data)` |
+| Inspect validation errors | Catch Pydantic’s `ValidationError` and call `exc.errors()` |
 | Validate a complete JSON document | Pydantic’s `model_validate_json` |
 
 ## Extraction and validation
@@ -83,7 +83,7 @@ If you only need to split one record, `parse`, `formatparse`, or Python’s `re`
 | Pydantic’s `Field(pattern=...)` | A string that satisfies a regex constraint | `Regex` can turn one string into several independently validated fields. |
 | A custom Pydantic validator | Reusable input logic with `Annotated` and `BeforeValidator` | Chain parsers with `\|`. Only `ParseMismatch` advances the chain. |
 
-Stringent also includes strings in the generated input schema for parsed models and fields. With `ParsableModel.try_validate()`, you can keep unaffected raw fields alongside validation errors.
+Stringent also includes strings in the generated input schema for parsed models and fields. Pydantic’s `ValidationError` preserves field names and list indices when validation fails.
 
 For example, a team can receive delimited records, JSON strings, and dictionaries in the same list. Declare the accepted formats once on the member type. If the second member has an invalid age, Pydantic identifies `members.1.age`.
 
@@ -165,38 +165,33 @@ Import `Format`, `Json` and `Regex` from `stringent`. If a capture can be omitte
 
 For a [custom parser](https://py-stringent.readthedocs.io/en/latest/advanced-patterns/#custom-parsers), subclass `Parser` and implement `_parse()`. Callers use the same `parse()` method as the built-in parsers.
 
-## Error recovery
+## Handling invalid records
 
-For batches where invalid rows are expected, `Person.try_validate()` returns a result for every input. This method belongs to `ParsableModel`. The ordinary `Team(BaseModel)` above uses Pydantic’s `model_validate` and raises `ValidationError` for invalid fields.
-
-Check `result.ok` explicitly. Testing the result object itself raises `TypeError`.
+For a batch, validate one row at a time and catch Pydantic’s `ValidationError`. The application decides whether to skip a row, store it for inspection, or stop processing.
 
 **Continue with `Person` from “Quick start”.**
 
 ```python
-result = Person.try_validate("Alice | invalid | London")
-if result.ok:
-    print(result.unwrap())
-else:
-    print("Partial data:", dict(result.partial))
-    for error in result.errors:
-        print(f"{error.field}: {error.error}")
+from pydantic import ValidationError
+
+rows = ["Alice | invalid | London", "Bob | 25 | Paris"]
+people = []
+for line, row in enumerate(rows, start=1):
+    try:
+        people.append(Person.model_validate(row))
+    except ValidationError as exc:
+        for issue in exc.errors():
+            print(line, issue["loc"], issue["type"])
+
+assert [person.name for person in people] == ["Bob"]
 ```
 
 **Output:**
 ```
-Partial data: {'name': 'Alice', 'city': 'London'}
-age: Input should be a valid integer, unable to parse string as an integer
+1 ('age',) int_parsing
 ```
 
-`partial` keeps unaffected fields from the original mapping or, for text, the extracted dictionary. A nested error excludes the whole affected field.
-
-| Model method | Input | On failure |
-| --- | --- | --- |
-| `model_validate()` | String or structured input | Raises `ValidationError` for mismatches and invalid fields |
-| `try_validate()` | String or structured input | Returns a `ParseResult` with errors |
-
-See the [failure matrix](https://py-stringent.readthedocs.io/en/latest/error-handling/#failure-matrix) for conversions and resource limits. Configuration errors still raise.
+See the [failure matrix](https://py-stringent.readthedocs.io/en/latest/error-handling/#failure-matrix) for error codes. `ParseLimitError` and `ParseConfigError` propagate separately.
 
 ## Documentation
 
@@ -210,6 +205,8 @@ See the [failure matrix](https://py-stringent.readthedocs.io/en/latest/error-han
 Upgrading? See the [0.4.0 migration guide](https://py-stringent.readthedocs.io/en/latest/user-guides/migration-guide/) and [changelog](https://github.com/eddiethedean/stringent/blob/main/CHANGELOG.md).
 
 ## Contributing and license
+
+See the [roadmap to 1.0.0](https://github.com/eddiethedean/stringent/blob/main/ROADMAP.md) for planned improvements and release criteria.
 
 Contributions are welcome. The [contributor guide](https://github.com/eddiethedean/stringent/blob/main/CONTRIBUTING.md) covers setup, tests and benchmarks.
 

@@ -1,7 +1,7 @@
 """Measure complete parsing calls, including expected failures."""
 
 import pytest
-from pydantic import AliasPath, Field
+from pydantic import AliasPath, Field, ValidationError
 
 from stringent import Format, ParsableModel, ParseMismatch, Parser
 
@@ -75,6 +75,14 @@ class Aliased(ParsableModel):
     id: int = Field(validation_alias=AliasPath("payload", "id"))
 
 
-def test_recovery(benchmark):
+def test_nested_validation_error(benchmark):
     data = {"city": "Rome", "payload": {"id": "invalid"}}
-    assert benchmark(Aliased.try_validate, data).partial == {"city": "Rome"}
+
+    def reject():
+        try:
+            Aliased.model_validate(data)
+        except ValidationError as exc:
+            return exc.errors()[0]["loc"]
+        raise AssertionError("Expected a validation error")
+
+    assert benchmark(reject) == ("payload", "id")

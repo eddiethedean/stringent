@@ -130,11 +130,11 @@ def test_backend_conversion_errors_stop_fallback() -> None:
         parser = Format("{date:ti}") | Format("{date}")
         date: Any
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as caught:
         Event.model_validate("2024-02-31")
     with pytest.raises(ParseConversionError):
         (Format("{date:ti}") | Format("{date}")).parse("2024-02-31")
-    assert Event.try_validate("2024-02-31").errors[0].type == "parse_conversion"
+    assert caught.value.errors()[0]["type"] == "parse_conversion"
 
 
 @given(field_text, st.integers(), field_text)

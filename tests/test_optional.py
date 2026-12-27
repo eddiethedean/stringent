@@ -7,7 +7,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 from pydantic import BaseModel
 
-from stringent import Format, ParsableModel, ParseConversionError, ParseMismatch
+from stringent import Format, ParsableModel, ParseConversionError, ParseMismatch, PatternSyntaxError
 from stringent._optional import variations
 from tests.strategies import field_text
 
@@ -139,6 +139,47 @@ def test_blank_edge_fields(padding: str) -> None:
 def test_blank_trailing_fields() -> None:
     assert Format("{name}, {age?}").parse("Bob,") == {"name": "Bob"}
     assert Format("{name} | {age?} | {city?}").parse("Bob | 42 |") == {"name": "Bob", "age": "42"}
+
+
+@given(
+    st.sampled_from([", ", " | ", " / ", " -> "]),
+    st.sampled_from(["Ada", "東京", "Åsa"]),
+    st.sampled_from(["", " ", "\t"]),
+)
+@example(", ", "Ada", "")
+def test_optional_edges_match_explicit_layouts(separator: str, name: str, padding: str) -> None:
+    pattern = Format(separator.join(("{title?}", "{name}", "{suffix?}")))
+    for text, explicit in (
+        (name, Format("{name}")),
+        (name + separator + padding, Format("{name}" + separator + "{suffix?}")),
+        (padding + separator + name, Format("{title?}" + separator + "{name}")),
+    ):
+        assert pattern.parse(text) == explicit.parse(text) == {"name": name}
+
+
+@pytest.mark.parametrize("pattern", ["{code}|{code?}", "{code?}|{code}", "{code:d}|{code?}"])
+def test_reject_conflicting_optional_and_required_names(pattern: str) -> None:
+    with pytest.raises(PatternSyntaxError, match="code"):
+        Format(pattern)
+
+
+def test_consistent_repeated_names_and_escaped_literals() -> None:
+    assert Format("{code}|{code}").parse("|") == {"code": ""}
+    assert Format("{code?}|{code?}").parse("|") == {}
+    assert Format("{{code}} {code?}").parse("{code} X") == {"code": "X"}
+    assert Format("{{code?}} {code}").parse("{code?} X") == {"code": "X"}
+
+
+@pytest.mark.parametrize(
+    ("pattern", "present"), [("{title?} Smith", "Dr Smith"), ("Smith {title?}", "Smith Dr")]
+)
+def test_single_optional_next_to_fixed_text(pattern: str, present: str) -> None:
+    parser = Format(pattern)
+    assert parser.parse(present) == {"title": "Dr"}
+    for text in ("Smith", " Smith", "Smith ", "  smith  "):
+        assert (parser | Format("{raw}")).parse(text) == {}
+    with pytest.raises(ParseMismatch):
+        parser.parse("Jones")
 
 
 def test_repeated_fields_constrain_which_optional_can_be_omitted() -> None:

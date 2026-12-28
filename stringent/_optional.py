@@ -41,27 +41,13 @@ def split_pattern(pattern: str) -> tuple[str, Counter[str]]:
     return plan.normalized, Counter(plan.optional)
 
 
-def strip_input(pattern: str, value: str, *, original: str | None = None) -> str:
-    """Trim padding without trimming a separator next to a blank optional field."""
+def strip_input(pattern: str, value: str) -> str:
+    """Trim padding without trimming a separator next to a blank edge field."""
     text = value.strip()
     plan = _plan(pattern)
     if len(plan.tokens) < 2:
         return text
-    # A blank optional edge wins a tie only when it could own the same
-    # separator. A distinct separator belongs to the new required edge.
-    outer = _plan(original) if original else plan
-
-    def keep_edge(index: int, separator: int, padding: str) -> bool:
-        if plan.tokens[index][-1]:
-            return True
-        if not padding.isspace():
-            return False
-        return not outer.tokens[index][-1] or (
-            _literal(outer.tokens[separator][0]).strip().casefold()
-            != _literal(plan.tokens[separator][0]).strip().casefold()
-        )
-
-    if not plan.prefix and keep_edge(0, 1, value[:1]):
+    if not plan.prefix and (plan.tokens[0][-1] or value[:1].isspace()):
         sep = _literal(plan.tokens[1][0])
         marker = sep.strip()
         if (
@@ -70,7 +56,7 @@ def strip_input(pattern: str, value: str, *, original: str | None = None) -> str
             and (not sep[-1].isspace() or len(text) <= len(marker) or text[len(marker)].isspace())
         ):
             text = sep[: len(sep) - len(sep.lstrip())] + text
-    if not plan.suffix and keep_edge(-1, -1, value[-1:]):
+    if not plan.suffix and (plan.tokens[-1][-1] or value[-1:].isspace()):
         sep = _literal(plan.tokens[-1][0])
         marker = sep.rstrip()
         if marker and (
@@ -161,8 +147,9 @@ def variations(pattern: str, value: str) -> Iterator[str]:
     tokens, remaining = plan.tokens, plan.remaining
     prefix, suffix = plan.prefix, plan.suffix
     steps = attempts = 0
-    text = value.casefold()
+    text = value.strip().casefold()
     for omitted in range(1, remaining[0] + 1):
+        deferred: list[str] = []
         # Track just the pending branches and a bounded set of equivalent prefixes.
         stack: list[tuple[int, int, int, str, _Layout]] = [(0, omitted, 0, prefix, ())]
         seen: set[tuple[int, _Layout]] = set()
@@ -182,7 +169,22 @@ def variations(pattern: str, value: str) -> Iterator[str]:
                     raise ParseLimitError("Optional pattern exceeded 256 fallback layouts")
                 # With every capture omitted, padding around the remaining literal
                 # is outer whitespace, just like the padding stripped from the input.
-                yield candidate + suffix if layout else (prefix + suffix).strip()
+                variation = candidate + suffix if layout else (prefix + suffix).strip()
+                # Leftmost-first already tries a blank leading optional
+                # before a newly exposed required field. At the other end,
+                # defer only layouts that restore a blank required suffix.
+                # Let an equally populated layout consume it as an optional
+                # before trying these, then proceed to shorter layouts.
+                if (
+                    omitted < remaining[0]
+                    and tokens[-1][-1]
+                    and not layout[-1][-1]
+                    and value[-1:].isspace()
+                    and strip_input(variation, value)[-1:].isspace()
+                ):
+                    deferred.append(variation)
+                else:
+                    yield variation
                 continue
 
             separator, literal, token, kind, can_skip = tokens[index]
@@ -205,3 +207,4 @@ def variations(pattern: str, value: str) -> Iterator[str]:
                         (*layout, (separator, kind, can_skip)),
                     )
                 )
+        yield from deferred

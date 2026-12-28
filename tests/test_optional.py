@@ -353,3 +353,72 @@ def test_blank_required_edge_in_partial_layout(pattern: str, text: str) -> None:
         adapter.validate_python(text)
     assert caught.value.errors()[0]["loc"] == ("age",)
     assert adapter.validate_python(text.replace("bad", "42")) == Person(name="", age=42)
+
+
+class StockLine(BaseModel):
+    sku: str
+    quantity: int | None = None
+
+
+@given(
+    st.sampled_from([" | ", " :: ", " -> ", " AT "]),
+    st.integers(2, 6),
+    st.sampled_from([" ", "  ", "\t"]),
+    st.integers(0, 9999),
+)
+@example(" | ", 2, " ", 12)
+def test_omitted_prefix_preserves_required_edge(
+    separator: str, omitted: int, padding: str, quantity: int
+) -> None:
+    from pydantic import TypeAdapter, ValidationError
+
+    # The separator inside the omitted prefix also appears after the SKU.
+    # Only the slash could have introduced the required SKU.
+    prefix = separator.join(f"{{location{i}?}}" for i in range(omitted))
+    short = "{sku}" + separator + "{quantity?}"
+    parser = Format(prefix + " / " + short)
+    adapter = TypeAdapter(Annotated[StockLine, parser])
+    for raw in (str(quantity), "bad"):
+        text = padding + separator.lstrip() + raw
+        assert parser.parse(text) == Format(short).parse(text) == {"sku": "", "quantity": raw}
+        if raw == "bad":
+            with pytest.raises(ValidationError) as error:
+                adapter.validate_python(text)
+            assert error.value.errors()[0]["loc"] == ("quantity",)
+        else:
+            assert adapter.validate_python(text) == StockLine(sku="", quantity=quantity)
+
+
+@given(
+    st.sampled_from([" | ", " :: ", " -> "]),
+    st.integers(1, 5),
+    st.booleans(),
+    st.booleans(),
+)
+def test_partial_layout_edge_precedence(
+    separator: str, omitted: int, leading: bool, ambiguous: bool
+) -> None:
+    extras = " / ".join(f"{{extra{i}?}}" for i in range(omitted))
+    boundary = separator if ambiguous else " + "
+    if leading:
+        pattern = extras + boundary + "{sku}" + separator + "{quantity?}"
+        text = separator + "12"
+    else:
+        pattern = "{quantity?}" + separator + "{sku}" + boundary + extras
+        text = "12" + separator
+    expected = {"sku": "12"} if ambiguous else {"sku": "", "quantity": "12"}
+    assert Format(pattern).parse(text) == expected
+
+
+@given(
+    st.sampled_from([", ", " | ", " / "]),
+    st.sampled_from(["", " ", "\t"]),
+    st.sampled_from(["", " ", "\t"]),
+)
+def test_padding_preserves_leftmost_optional_tie(separator: str, left: str, right: str) -> None:
+    parser = Format(separator.join(("{title?}", "{name}", "{suffix?}")))
+    assert parser.parse(left + "Dr" + separator + "Lee" + right) == {
+        "title": "Dr",
+        "name": "Lee",
+    }
+    assert parser.parse(left + "Lee" + separator + right) == {"name": "Lee"}

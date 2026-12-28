@@ -99,6 +99,16 @@ assert count.parse("MUG-BLU") == {"sku": "MUG-BLU"}
 
 The broad second layout also accepts `"MUG-BLU | unknown"` as a SKU. To report an invalid quantity, use `{sku} | {quantity?}` and let Pydantic validate the quantity.
 
+A warehouse export may omit both location fields. A blank SKU still leaves the quantity in its own field, where Pydantic can validate it.
+
+```python
+from stringent import Format
+
+stock = Format("{zone?} | {aisle?} / {sku} | {quantity?}")
+assert stock.parse(" | 12") == {"sku": "", "quantity": "12"}
+assert stock.parse(" | bad") == {"sku": "", "quantity": "bad"}
+```
+
 ## Ambiguous layouts
 
-Stringent tries the full layout first, then keeps as many fields as possible. Earlier optional positions win ties. Each retained field after the first keeps the separator immediately before it. A numeric suffix alone cannot trigger a conversion failure. Stringent checks the full layout before converting its captures. Searches stop after 256 fallback layouts or 32,768 search steps. Use distinct separators or explicit alternatives to avoid [search limits](error-handling.md#strict-mode-and-limits).
+Stringent tries the full layout first, then keeps as many fields as possible. When padding could represent either a blank optional field or a blank required field, the blank optional field takes precedence. Earlier optional positions win other ties. Each retained field after the first keeps the separator immediately before it. A numeric suffix alone cannot trigger a conversion failure. Stringent checks the full layout before converting its captures. Searches stop after 256 fallback layouts or 32,768 search steps. Use distinct separators or explicit alternatives to avoid [search limits](error-handling.md#strict-mode-and-limits).

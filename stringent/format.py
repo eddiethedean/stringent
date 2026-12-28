@@ -68,13 +68,9 @@ class Format(Parser):
         try:
             result = self._compiled.parse(text)
             if result is None and self._optional and _possible_suffix(self.pattern, text):
-                for variation in variations(self.pattern, text):
+                for variation in variations(self.pattern, value):
                     normalized, optional = split_pattern(variation)
-                    candidate = (
-                        strip_input(variation, value, original=self.pattern)
-                        if optional
-                        else text.strip()
-                    )
+                    candidate = strip_input(variation, value) if optional else text.strip()
                     compiled = compile_variation(normalized)
                     result = compiled.parse(candidate)
                     if result is None and not optional and candidate != value:

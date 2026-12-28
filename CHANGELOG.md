@@ -21,7 +21,7 @@ See the [migration guide](docs/user-guides/migration-guide.md) for replacements 
 ### Improvements
 
 - Extracted records use Python validation even inside JSON documents. Pydantic instance checks and mode-sensitive validators see the original captures.
-- Blank required fields retain their separators when matching optional layouts. Invalid adjacent values reach the correct field validator.
+- Blank required fields retain their separators even when multiple omitted fields reuse the same separator. Invalid adjacent values reach the correct field validator.
 - Optional patterns share a cached layout built with Python’s `string.Formatter`. Escaped braces, conversion flags and empty format specifications retain their original spelling.
 - Use Pydantic’s `Tag` to label union errors, including alternatives that validate the same model.
 - Reusing a parsed model keeps its schema stable. Validation schemas retain nested string alternatives and fields on models with after-validators.

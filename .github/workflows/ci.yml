@@ -80,13 +80,15 @@ jobs:
   minimum:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      versions: ${{ steps.pydantic.outputs.versions }}
     steps:
       - *checkout
       - *setup-uv
       - run: uv venv
       - name: Test the runtime dependency floor
         run: |
-          uv pip install . 'pydantic==2.14.4' 'typing-extensions==4.16.0' 'typing-inspection==0.4.4' 'formatparse==0.8.9' pytest hypothesis email-validator
+          uv pip install . 'pydantic==2.14.4' 'typing-extensions==4.16.0' 'typing-inspection==0.4.4' 'formatparse==0.8.9' pytest hypothesis email-validator 'packaging>=23'
           uv pip check
           .venv/bin/python -m pytest tests --ignore=tests/test_documentation.py
 
@@ -97,6 +99,33 @@ jobs:
 
           run(ROOT / "docs/fastapi-integration.md")
           PY
+
+      - name: Discover stable Pydantic releases
+        id: pydantic
+        run: |
+          curl -fsSL --retry 3 -H 'Accept: application/vnd.pypi.simple.v1+json' \
+            https://pypi.org/simple/pydantic/ -o "$RUNNER_TEMP/pydantic.json"
+          versions=$(.venv/bin/python -m scripts.pydantic_matrix < "$RUNNER_TEMP/pydantic.json")
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+
+  pydantic:
+    needs: minimum
+    name: Pydantic ${{ matrix.version }} (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.minimum.outputs.versions) }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - *checkout
+      - *setup-uv
+      - run: uv venv
+      - run: uv pip install --group test . 'pydantic==${{ matrix.version }}'
+      - run: uv pip check
+      - run: .venv/bin/python -m pytest tests
 
   quality:
     runs-on: ubuntu-latest
@@ -136,7 +165,7 @@ jobs:
       - run: uv run --no-sync python -m scripts.check_links
 
   build:
-    needs: [test, minimum, quality, docs]
+    needs: [test, minimum, pydantic, quality, docs]
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:

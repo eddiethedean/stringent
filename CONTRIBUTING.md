@@ -17,6 +17,17 @@ The `test`, `lint`, `benchmark` and `docs` groups can also be installed separate
 
 The [CI workflow](.github/workflows/ci.yml) tests Python 3.11–3.14 on Linux and 3.14 on Windows. To include macOS, select **Also test Python 3.14 on macOS** when running CI manually or use `gh workflow run ci.yml -f macos=true`. The package build runs independently of macOS runner availability. Separate jobs check minimum dependencies, code quality, benchmarks and documentation before building and testing the distributions.
 
+CI checks the exact Pydantic minimum separately. On every run, it reads the Pydantic requirement from `pyproject.toml` and queries PyPI for the newest stable, non-yanked patch in each matching minor line that supports at least one of our Python versions. Each patch runs the full suite on Linux with the oldest compatible Python line listed in our project classifiers. CI uses the exact CPython patch available from uv to check `Requires-Python`. New minor releases join the matrix on the next CI run without a lockfile update.
+
+To reproduce one entry, substitute both versions from its job name and run these commands from the repository root.
+
+```bash
+uv venv --python 3.11.15 .venv-pydantic
+uv pip install --python .venv-pydantic/bin/python --group test . 'pydantic==2.14.4'
+uv pip check --python .venv-pydantic/bin/python
+.venv-pydantic/bin/python -m pytest tests
+```
+
 The Linux 3.11 job requires at least 95% statement coverage and 95% branch coverage independently. Run the same coverage and mutation checks locally with the test group installed.
 
 ```bash
